@@ -213,6 +213,26 @@ num spool que veio do visualizador, seleciona e enquadra as peças dele. Funcion
 A cópia fica em `viewer/isometrico/` e é atualizada a partir do fork com
 `python tools/sync_isometrico.py ../isometrico` (o three.js passa a vir de `viewer/vendor/`).
 
+**Spools do modelo** (na aba Isométrico; no botão direito: *Exportar spool…*; no celular, *Spools* em Ferramentas)
+gera um isométrico para cada spool de tubulação da seleção (ou do modelo todo), salva o `.json` e o importa na lista
+de Spools. Um item de tubulação tem o número 5 logo depois das duas letras do bigrama (`EW5…`, `DV5…`); o spool é a
+montagem com esse código que não tem outra montagem de tubulação abaixo dela. Do modelo saem:
+- **linha de centro**, pelas arestas circulares das peças (bordas dos tubos e das curvas): retas, curvas (vértice no
+  cruzamento das retas, raio de curvatura pela tangente), Ø externo e espessura; a linha vai até a face da peça da
+  ponta (ex.: flange). Coordenadas do modelo (início em m, pontos em mm, como no isométrico);
+- **cabeçalho** (item, linha, nome, revisão, pintura, isolamento, pressões, quando há essas propriedades),
+  **lista de materiais** (peças agrupadas por descrição, seção e material; tubo em metros) e **tipo de conexão** das
+  pontas pela descrição da peça (flange WN/SO/SW/cego, rosca, anel cortante…);
+- **avisos**: ramais de tês (o isométrico é uma linha só), reduções, curvas de raios diferentes, Ø das propriedades
+  diferente do da geometria, peças sem geometria.
+
+O mesmo em linha de comando, direto na pasta do modelo (lê o `.pvs` e os `.ol`):
+
+```
+python tools/pvs_spools.py "X:\Arquivos\03 - Trabalho SBR\Maquete SBR\SBR.pvs"   # grava spools-SBR.json ao lado do .pvs
+python tools/pvs_spools.py SBR.pvs --inspecionar --filtro EW5  # mostra como a tubulação está na árvore
+```
+
 ### Animação de montagem (tecla V)
 Um roteiro de **etapas**; em cada etapa um conjunto de peças chega ao lugar (desliza de uma direção, de fora
 espalhadas ou da câmera; surge por transparência; ou aparece) e a câmera acompanha (enquadra a etapa, enquadra e gira,

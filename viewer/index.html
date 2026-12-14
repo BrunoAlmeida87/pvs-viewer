@@ -18,7 +18,7 @@
   if (coarse || q.has("mobile") || q.has("touch")) c.add("touch");
   if (q.has("mobile") || (coarse && Math.min(screen.width, screen.height) < 600)) c.add("mobile");
 })();</script>
-<link rel="stylesheet" href="style.css?v=f-3">
+<link rel="stylesheet" href="style.css?v=f-4">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three.module.min.js",
@@ -416,6 +416,7 @@
         <button data-do="route"><svg><use href="#i-route"/></svg><span>Retirada</span></button>
         <button data-do="draw"><svg><use href="#i-sheet"/></svg><span>Vista 2D</span></button>
         <button data-do="iso"><svg><use href="#i-iso"/></svg><span>Isométrico</span></button>
+        <button data-do="spools"><svg><use href="#i-iso"/></svg><span>Spools</span></button>
         <button data-do="walk"><svg><use href="#i-walk"/></svg><span>Caminhar</span></button>
         <button data-do="nfc" id="mNfc" hidden><svg><use href="#i-nfc"/></svg><span>Tag NFC</span></button>
         <button data-do="ar" id="mAr" hidden><svg><use href="#i-ar"/></svg><span>Na mesa (RA)</span></button>
@@ -880,7 +881,7 @@ import("./viewer.js?v=f-2").catch((err) => {
 </script>
 <!-- Isométrico: aba de tela cheia com o sistema de isométricos de tubulação (ui/isometrico.js) -->
 <div id="isoPane" hidden>
-  <div class="isoHead"><button id="isoBack" type="button" title="Voltar ao modelo 3D"><svg><use href="#i-cube"/></svg><span>Modelo 3D</span></button><b>Isométrico</b><span class="muted small">isométricos de tubulação e lista de spools</span></div>
+  <div class="isoHead"><button id="isoBack" type="button" title="Voltar ao modelo 3D"><svg><use href="#i-cube"/></svg><span>Modelo 3D</span></button><b>Isométrico</b><span class="muted small">isométricos de tubulação e lista de spools</span><button id="spoolExport" type="button" title="Gera os spools de tubulação da seleção (ou do modelo todo), salva o .json e importa na lista de Spools"><svg><use href="#i-iso"/></svg><span>Spools do modelo</span></button></div>
   <iframe id="isoFrame" title="Isométrico"></iframe>
 </div>
 </body>
