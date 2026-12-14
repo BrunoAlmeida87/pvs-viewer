@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<!-- Cópia de github.com/BrunoAlmeida87/isometrico feita por tools/sync_isometrico.py: não edite aqui. -->
+
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isométrico de Tubulação</title>
+<meta name="theme-color" content="#1f3a5f">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script type="importmap">
+{ "imports": {
+  "three": "../vendor/three.module.min.js",
+  "three/addons/": "../vendor/addons/"
+} }
+</script>
+<style>
+  :root { --bg:#eef1f4; --panel:#fff; --ink:#1d2330; --muted:#6b7385; --line:#d5dae2; --acc:#1f3a5f; --err:#c62828; --warn:#b26a00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  header.bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:6px 10px; min-height:46px; background:var(--acc); color:#fff; position:sticky; top:0; z-index:5; }
+  header.bar h1 { font-size:16px; margin:0 8px 0 0; font-weight:600; }
+  header.bar button, header.bar label.btn { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:6px; padding:4px 9px; font-size:13px; font:inherit; cursor:pointer; }
+  header.bar button:hover, header.bar label.btn:hover { background:rgba(255,255,255,.25); }
+  .tabs { display:flex; gap:2px; margin-right:10px; background:rgba(0,0,0,.18); border-radius:8px; padding:2px; }
+  .tabs button { border:0 !important; background:transparent !important; }
+  .tabs button.on { background:#fff !important; color:var(--acc) !important; font-weight:600; }
+  .spacer { flex:1; }
+  .tab { display:none; }
+  .tab.on { display:block; }
+  main.grid { display:grid; grid-template-columns:clamp(430px,33vw,540px) 1fr; gap:8px; padding:8px; height:calc(100vh - 46px); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; min-height:0; }
+  .ptabs { display:flex; gap:2px; padding:6px 8px 0; border-bottom:1px solid var(--line); }
+  .ptabs button { border:0; background:none; font:inherit; font-size:13px; padding:6px 10px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
+  .ptabs button.on { color:var(--acc); border-bottom-color:var(--acc); font-weight:600; }
+  .ptabs .nerr { display:inline-block; min-width:16px; padding:0 4px; border-radius:8px; background:var(--err); color:#fff; font-size:11px; margin-left:4px; }
+  .pb { display:none; padding:8px 10px; overflow:auto; flex:1; min-height:0; }
+  .pb.on { display:block; }
+  .sheetwrap { background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px; min-height:0; display:flex; position:relative; overflow:hidden; }
+  #sheet { width:100%; height:100%; display:block; cursor:grab; touch-action:none; user-select:none; }
+  #sheet.dragging { cursor:grabbing; }
+  .zoomctl { position:absolute; right:10px; top:10px; display:flex; gap:4px; align-items:center; background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:6px; padding:3px; }
+  .zoomctl button { width:26px; height:26px; border:1px solid var(--line); background:#fff; border-radius:4px; cursor:pointer; font-size:15px; line-height:1; color:var(--ink); }
+  .zoomctl button:hover { background:#f0f3f7; }
+  #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:#1d2330; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; z-index:120; display:none; box-shadow:0 4px 14px rgba(0,0,0,.25); }
+  @media (max-width:1000px){ main.grid{ grid-template-columns:1fr; height:auto; } .pb{ max-height:none; } #sheet{ height:auto; } }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input[type=number] { -moz-appearance:textfield; }
+  table.tr { width:100%; border-collapse:collapse; font-size:12px; }
+  table.tr th { font-weight:500; color:var(--muted); text-align:left; padding:0 2px 2px; white-space:nowrap; }
+  table.tr th.grp { text-align:center; font-size:11px; border-bottom:1px solid var(--line); }
+  table.tr td { padding:1px 2px; }
+  table.tr td.n { color:var(--muted); font-size:11px; width:22px; text-align:right; padding-right:4px; }
+  table.tr input, table.tr select { padding:3px 4px; font-size:12.5px; }
+  table.tr tr.p0 td { padding-bottom:4px; }
+  .ptmode { width:auto !important; font-size:11px !important; padding:1px 2px !important; border-color:transparent !important; background:transparent !important; color:var(--muted); font-weight:500; cursor:pointer; }
+  .ptmode:hover { border-color:var(--line) !important; }
+  table.tr td.sep { width:6px; border-left:1px dashed var(--line); }
+  table.tr tr.srcpt .lg, table.tr tr:not(.srcpt):not(.p0) .pt { color:#8a93a3; font-style:italic; background:#f6f7f9; }
+  table.tr .err { color:var(--err) !important; font-style:normal !important; }
+  .x { border:0; background:none; color:#9aa3b2; cursor:pointer; font-size:15px; padding:0 3px; line-height:1; }
+  .x:hover { color:var(--ink); }
+  .row { display:flex; gap:8px; align-items:end; flex-wrap:wrap; margin-top:8px; }
+  .row label.f { flex:1; min-width:90px; }
+  .tip { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; background:#e3e8ef; color:var(--acc); font-size:10.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle; font-style:normal; }
+  #tipbox { position:fixed; z-index:100; background:#1d2330; color:#fff; font-size:12px; line-height:1.4; padding:7px 9px; border-radius:6px; max-width:300px; white-space:pre-line; pointer-events:none; display:none; box-shadow:0 4px 14px rgba(0,0,0,.2); }
+  table.kv { width:100%; border-collapse:collapse; font-size:12px; }
+  table.kv td { padding:1px 2px; }
+  table.kv input { padding:2px 5px; font-size:12px; }
+  table.kv td:first-child { color:var(--muted); white-space:nowrap; width:1%; padding-right:6px; }
+  .h { font-size:12px; font-weight:600; margin:10px 0 4px; color:var(--ink); }
+  details { border-bottom:1px solid var(--line); padding:6px 0; }
+  details:last-child { border-bottom:0; }
+  summary { font-weight:600; cursor:pointer; padding:4px 0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px 8px; }
+  label.f { display:flex; flex-direction:column; font-size:12px; color:var(--muted); }
+  label.f.full { grid-column:1/-1; }
+  input, textarea, select { font:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--line); border-radius:4px; color:var(--ink); width:100%; background:#fff; }
+  textarea { resize:vertical; min-height:34px; }
+  input.err, select.err { border-color:var(--err); background:#fdecec; color:var(--err); }
+  input.warn { border-color:var(--warn); background:#fff6e5; }
+  label.chk { display:flex; gap:6px; align-items:center; font-size:13px; }
+  label.chk input { width:auto; }
+  table.ed { width:100%; border-collapse:collapse; font-size:12px; }
+  table.ed th { text-align:left; color:var(--muted); font-weight:500; padding:2px; }
+  table.ed td { padding:2px; vertical-align:top; }
+  table.ed input, table.ed textarea { padding:3px 4px; font-size:12px; }
+  table.seg td.n { color:var(--muted); width:18px; padding-top:7px; }
+  table.seg tr.calc td { font-size:11px; color:var(--muted); padding:0 2px 4px; }
+  .rowbtn { border:1px solid var(--line); background:#f6f7f9; border-radius:4px; cursor:pointer; padding:2px 7px; font:inherit; }
+  .add { margin-top:6px; }
+  .hint { font-size:12px; color:var(--muted); margin:6px 0 2px; }
+  .info { font-size:12px; background:#f3f6fa; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin-top:6px; }
+  .errbox { font-size:12px; border-radius:6px; padding:5px 8px; margin:6px 0; display:none; max-height:110px; overflow:auto; }
+  .errbox.show { display:block; background:#fdecec; border:1px solid #f1b5b5; color:var(--err); }
+  .errbox.ok { display:block; background:#edf7ee; border:1px solid #bfe0c3; color:#2e7d32; }
+  .errbox div { margin:2px 0; }
+  .errbox .w { color:var(--warn); }
+  .seg { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; background:#fafbfc; }
+  .seg.p0 { background:#f3f6fa; }
+  .seghead { display:flex; gap:6px; align-items:center; margin-bottom:4px; }
+  .seghead b { font-size:12px; }
+  .seg .muted { font-size:11px; color:var(--muted); }
+  .seg .calc { font-size:11px; color:var(--muted); margin-top:3px; }
+  .seg.srcpt .lg input:not(.err), .seg.srcpt .lg select:not(.err), .seg:not(.srcpt):not(.p0) .pt input:not(.err) { color:#8a93a3; font-style:italic; background:#f6f7f9; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:4px 0; }
+  .endbox { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; background:#fafbfc; }
+  .endbox b { font-size:12px; }
+  /* 3D */
+  #t3d .wrap3d { margin:12px; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  #t3d .bar3d { display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding:8px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  #v3d { width:100%; height:calc(100vh - 150px); min-height:380px; position:relative; }
+  #v3dmsg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); pointer-events:none; }
+  /* Materiais */
+  #tmat .matwrap { padding:12px; max-width:1200px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:12px; }
+  .card h3 { margin:0 0 4px; font-size:15px; }
+  .card .cat { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .cardgrid { display:grid; grid-template-columns:minmax(280px,1.2fr) 1fr; gap:14px; align-items:start; margin-top:6px; }
+  @media (max-width:800px){ .cardgrid{ grid-template-columns:1fr; } }
+  .fig { width:100%; max-width:560px; height:auto; border:1px solid var(--line); border-radius:6px; background:#fcfcfd; }
+  .symrow { display:flex; gap:10px; align-items:center; font-size:12px; color:var(--muted); margin-top:6px; }
+  .symrow svg { width:120px; height:40px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+  .read ul { margin:4px 0; padding-left:18px; font-size:13px; }
+  .formula { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; background:#f3f6fa; border:1px solid var(--line); border-radius:4px; padding:4px 6px; display:inline-block; margin-top:4px; }
+  .matnav { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .matnav a { font-size:12px; text-decoration:none; color:var(--acc); background:#fff; border:1px solid var(--line); border-radius:14px; padding:3px 10px; }
+  /* Spools */
+  #tspl .splwrap { padding:10px 12px; }
+  .splbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .splbar input[type=search] { width:220px; }
+  .splbar select { width:auto; }
+  .splbar .rowbtn { padding:4px 9px; }
+  .splcount { font-size:12px; color:var(--muted); }
+  .spltable { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; max-height:calc(100vh - 150px); }
+  table.spl { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.spl th { position:sticky; top:0; background:#f3f6fa; text-align:left; font-weight:600; color:var(--muted); padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; cursor:pointer; user-select:none; }
+  table.spl th.nos { cursor:default; }
+  table.spl td { padding:5px 8px; border-bottom:1px solid #eef1f4; white-space:nowrap; }
+  table.spl td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  table.spl tbody tr { cursor:pointer; }
+  table.spl tbody tr:hover { background:#f6f9fc; }
+  table.spl tbody tr.cur { background:#e8eff8; }
+  table.spl input[type=checkbox] { width:auto; }
+  .badge { display:inline-block; font-size:11px; border-radius:9px; padding:0 7px; margin-right:3px; border:1px solid var(--line); color:var(--muted); background:#f6f7f9; }
+  .badge.err { color:var(--err); border-color:#f1b5b5; background:#fdecec; }
+  .badge.warn { color:var(--warn); border-color:#f0d39a; background:#fff6e5; }
+  .badge.ed { color:var(--acc); border-color:#b9c9de; background:#eef3fa; }
+  .badge.ok { color:#2e7d32; border-color:#bfe0c3; background:#edf7ee; }
+  .splempty { padding:30px 16px; text-align:center; color:var(--muted); font-size:13px; }
+  #spLink { font-size:12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.3); border-radius:6px; padding:3px 8px; white-space:nowrap; max-width:46vw; overflow:hidden; text-overflow:ellipsis; }
+  #spLink button { background:none !important; border:0 !important; color:#fff; text-decoration:underline; padding:0 0 0 6px !important; font-size:12px !important; cursor:pointer; }
+  #nspl:not(:empty) { margin-left:4px; font-size:11px; opacity:.8; }
+  @media print {
+    @page { size:A4 landscape; margin:0; }
+    header.bar, .panel, #t3d, #tmat, #tspl { display:none !important; }
+    #tiso { display:block !important; }
+    body, main.grid { background:#fff; padding:0; margin:0; display:block; }
+    .sheetwrap { border:0; padding:0; border-radius:0; display:block; }
+    main.grid { height:auto; }
+    #sheet { width:297mm; height:210mm; }
+    #errOverlay, .zoomctl { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Isométrico</h1>
+  <div class="tabs">
+    <button data-tab="tiso" class="on">Isométrico</button>
+    <button data-tab="t3d">3D</button>
+    <button data-tab="tmat">Materiais</button>
+    <button data-tab="tspl" title="Spools importados (por exemplo, gerados pelo Visualizador PVS)">Spools<span id="nspl"></span></button>
+  </div>
+  <span id="spLink" hidden></span>
+  <span class="spacer"></span>
+  <button id="bLimpar" title="Apagar todas as informações do isométrico">Limpar</button>
+  <button id="bExemplo" title="Carregar o exemplo">Exemplo</button>
+  <button id="bAbrir" title="Abrir um isométrico salvo (.json)">Abrir</button><input type="file" id="fAbrir" accept=".json,application/json" hidden>
+  <button id="bSalvar" title="Salvar como ITEM_ISSUE.json">Salvar</button>
+  <button id="bPasta" title="Escolher a pasta onde os arquivos serão salvos" hidden>📁 <span id="pastaNome">Pasta</span></button>
+  <button id="bPNG">PNG</button>
+  <button id="bPDF" title="Imprimir ou salvar como PDF (A4 paisagem)">PDF</button>
+</header>
+
+<div id="tipbox"></div><div id="toast"></div>
+<section class="tab on" id="tiso">
+  <main class="grid">
+    <div class="panel" id="panel"></div>
+    <div class="sheetwrap" id="sheetwrap">
+      <svg id="sheet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210"></svg>
+      <div class="zoomctl">
+        <button data-zoom="in" title="Aproximar">+</button><button data-zoom="out" title="Afastar">−</button><button data-zoom="fit" title="Ajustar à janela (ou duplo clique)">⤢</button>
+        <span class="tip" data-tip="Roda do mouse: zoom no ponto do cursor.
+Arrastar: mover a folha.
+Duplo clique: ajustar à janela.
+No celular: pinça com dois dedos.
+O zoom não muda a impressão nem o PNG.">?</span>
+      </div>
+    </div>
+  </main>
+</section>
+
+<section class="tab" id="t3d">
+  <div class="wrap3d">
+    <div class="bar3d">
+      <button class="rowbtn" data-view="iso">Vista isométrica</button>
+      <button class="rowbtn" data-view="top">Topo (XY)</button>
+      <button class="rowbtn" data-view="front">Frente (XZ)</button>
+      <button class="rowbtn" data-view="side">Lateral (YZ)</button>
+      <span>Arraste para girar • roda do mouse para zoom • botão direito para mover • Eixos: X vermelho, Y verde, Z azul • trechos com erro em vermelho</span>
+    </div>
+    <div id="v3d"><div id="v3dmsg">Carregando 3D…</div></div>
+  </div>
+</section>
+
+<section class="tab" id="tmat">
+  <div class="matwrap" id="matwrap"></div>
+</section>
+
+<section class="tab" id="tspl">
+  <div class="splwrap">
+    <div class="splbar">
+      <button class="rowbtn" id="splImp" title="Arquivo de spools (.json) gerado pelo Visualizador PVS, ou isométricos salvos (.json); pode escolher vários">Importar…</button><input type="file" id="splFile" accept=".json,application/json" multiple hidden>
+      <input type="search" id="splQ" placeholder="Buscar spool, linha, seção…" autocomplete="off">
+      <select id="splBg" title="Sistema (bigrama)"></select>
+      <select id="splSec" title="Seção"></select>
+      <select id="splSit" title="Situação">
+        <option value="">Todas as situações</option><option value="err">Com erro</option><option value="warn">Com aviso</option><option value="ok">Sem erro</option><option value="ed">Editados</option><option value="orig">Não editados</option>
+      </select>
+      <span class="splcount" id="splCount"></span>
+      <span class="spacer"></span>
+      <button class="rowbtn" id="splExp" title="Salva a lista (os spools que aparecem com o filtro atual) num arquivo .json, que pode ser importado em outro aparelho">Exportar lista</button>
+      <button class="rowbtn" id="splOrig" title="Desfaz as edições dos spools marcados, voltando ao que foi importado">Voltar ao original</button>
+      <button class="rowbtn" id="splDel" title="Tira os spools marcados da lista">Remover</button>
+    </div>
+    <div class="spltable" id="splTable"></div>
+  </div>
+</section>
+
+<script>
+"use strict";
+/* =====================================================================
+   Biblioteca de tipos de conexão
+   E(p): ajuste no comprimento de corte do tubo em relação à cota do
+   isométrico (a cota vai até o ponto de referência R da conexão).
+   ===================================================================== */
+const TYPES = {
+  flWN: { cat:"Flanges", name:"Flange de pescoço (WN) – solda de topo",
+    ref:"face de vedação do flange",
+    params:[["A","Face de vedação → ponto de solda (mm)"],["g","Abertura de raiz da solda (mm)"]],
+    E:p => -(p.A + p.g), formula:"Corte = cota − A − g",
+    read:["A cota do isométrico vai até a <b>face de vedação</b> (F) do flange.",
+          "O <b>ponto de solda</b> (S) fica na ponta do pescoço, a <b>A</b> mm atrás da face.",
+          "Entre o tubo e o pescoço fica a abertura de raiz <b>g</b> da solda de topo.",
+          "No símbolo: dois traços = flange; ponto cheio = solda de campo/oficina no pescoço."] },
+  flSO: { cat:"Flanges", name:"Flange sobreposto (SO)",
+    ref:"face de vedação do flange",
+    params:[["r","Recuo do tubo em relação à face (mm)"]],
+    E:p => -p.r, formula:"Corte = cota − r",
+    read:["A cota vai até a <b>face de vedação</b> (F).",
+          "O tubo entra no flange e para <b>r</b> mm antes da face (recuo para o cordão interno).",
+          "Há dois cordões: um externo, nas costas do flange, e um interno, na ponta do tubo.",
+          "Confirme o recuo no procedimento de soldagem/norma aplicável."] },
+  flSW: { cat:"Flanges", name:"Flange de encaixe (SW) – socket weld",
+    ref:"face de vedação do flange",
+    params:[["B","Face de vedação → fundo do encaixe (mm)"],["g","Folga no fundo do encaixe (mm)"]],
+    E:p => -(p.B + p.g), formula:"Corte = cota − B − g",
+    read:["A cota vai até a <b>face de vedação</b> (F).",
+          "O tubo entra no soquete até o fundo, que fica a <b>B</b> mm da face.",
+          "Antes de soldar, o tubo é recuado a folga <b>g</b> do fundo (folga de dilatação, normalmente ≈1,5 mm).",
+          "O cordão de filete fica na entrada do soquete."] },
+  flBL: { cat:"Flanges", name:"Flange cego",
+    ref:"face de vedação do flange cego",
+    params:[["j","Espessura da junta (mm)"]],
+    E:p => 0, formula:"Não altera o corte do tubo",
+    read:["Fecha a face de outro flange: no isométrico aparece depois do flange do tubo.",
+          "A cota do tubo continua indo até a face de vedação do flange do tubo.",
+          "A junta <b>j</b> entra apenas no comprimento total do conjunto montado."] },
+  thM: { cat:"Roscados", name:"Tubo roscado em conexão fêmea (BSP/NPT)",
+    ref:"face de entrada da conexão",
+    params:[["e","Engajamento da rosca (mm)"]],
+    E:p => p.e, formula:"Corte = cota + e",
+    read:["A cota vai até a <b>face de entrada</b> da conexão fêmea (R).",
+          "O tubo roscado entra <b>e</b> mm na conexão (engajamento da rosca).",
+          "No símbolo: traço na face e riscos inclinados = rosca."] },
+  thU: { cat:"Roscados", name:"União roscada",
+    ref:"centro da união",
+    params:[["c","Centro da união → face de entrada (mm)"],["e","Engajamento da rosca (mm)"]],
+    E:p => -p.c + p.e, formula:"Corte = cota − c + e",
+    read:["A cota vai até o <b>centro da união</b> (C), onde as duas metades se encontram.",
+          "Cada metade tem a face de entrada a <b>c</b> mm do centro.",
+          "O tubo entra <b>e</b> mm além da face de entrada."] },
+  erm: { cat:"Anel cortante", name:"Conector anel cortante 24° (Ermeto / DIN 2353 / ISO 8434-1)",
+    ref:"face da porca (lado do tubo)",
+    params:[["i","Face da porca → batente do corpo (mm)"]],
+    E:p => p.i, formula:"Corte = cota + i",
+    read:["A cota vai até a <b>face da porca</b> do lado do tubo (R).",
+          "O tubo atravessa porca e anel e encosta no <b>batente</b> do corpo: profundidade <b>i</b>.",
+          "Marque o tubo com a profundidade i antes da montagem para conferir o encosto.",
+          "O valor de i depende do diâmetro e da série (L/S): use o catálogo do fabricante."] },
+  crv: { cat:"Cravados / prensados", name:"Conector cravado / prensado (RBS, Pyplok, Lokring…)",
+    ref:"extremidade da luva",
+    params:[["i","Profundidade de inserção (mm)"]],
+    E:p => p.i, formula:"Corte = cota + i",
+    read:["A cota vai até a <b>extremidade da luva</b> (R).",
+          "O tubo entra <b>i</b> mm até o batente central; faça a <b>marca de inserção</b> no tubo.",
+          "Depois da cravação, confira a marca e use o calibre/gabarito do fabricante.",
+          "No símbolo: retângulo = luva; traços internos = cravação."] },
+  stb: { cat:"Acoplamentos", name:"Acoplamento Straub (Grip / Flex / Metal-Grip)",
+    ref:"centro do acoplamento",
+    params:[["g","Folga entre as pontas (mm)"],["B","Largura do acoplamento (mm)"]],
+    E:p => -p.g/2, formula:"Corte = cota − g/2   •   marca de inserção = B/2",
+    read:["A cota vai até o <b>centro do acoplamento</b> (C).",
+          "As pontas lisas ficam separadas pela folga <b>g</b> (metade para cada lado).",
+          "Marque cada tubo a <b>B/2</b> da ponta para centralizar o acoplamento.",
+          "Folga máxima e marca dependem do modelo: confira no catálogo Straub."] },
+  grv: { cat:"Acoplamentos", name:"Acoplamento ranhurado (Victaulic)",
+    ref:"centro do acoplamento",
+    params:[["g","Folga entre as pontas (mm)"],["a","Ponta do tubo → ranhura (mm)"]],
+    E:p => -p.g/2, formula:"Corte = cota − g/2",
+    read:["A cota vai até o <b>centro do acoplamento</b> (C).",
+          "Cada tubo tem uma ranhura a <b>a</b> mm da ponta, onde o segmento trava.",
+          "As pontas ficam separadas pela folga <b>g</b>."] },
+  bra: { cat:"Brasagem", name:"Conector para brasagem (anel de brasagem + porca + anel de vedação)",
+    ref:"face de vedação do conector",
+    params:[["A","Face de vedação → batente do tubo (mm)"],["i","Profundidade do encaixe (mm)"]],
+    E:p => -p.A, formula:"Corte = cota − A   •   face → ponto de brasagem = A + i",
+    read:["A cota vai até a <b>face de vedação</b> (F) do conector (lado do anel de vedação).",
+          "O tubo entra no encaixe e encosta no batente, que fica a <b>A</b> mm da face.",
+          "O <b>ponto de brasagem</b> (BRA) é a boca do encaixe: fica a <b>A + i</b> da face.",
+          "No símbolo: traço = face de vedação; retângulo = encaixe; ponto = brasagem."] }
+};
+const TYPE_IDS = Object.keys(TYPES);
+
+/* ---------------- Estado ---------------- */
+const LABELS = {
+  item:"ITEM :", issue:"ISSUE :", line:"LINE Nb :", idno:"ID No :", wp:"WORKING PRESSURE :",
+  tp:"RESISTANCE TEST|PRESSURE :", cat:"CONSTRUCTION|CATEGORY :",
+  bomItem:"ITEM", bomDesc:"DESCRIPTION", bomNd:"ND", bomRef:"REFERENCE", bomLen:"NET|LENGTH / NB",
+  bendTitle:"BENDING DATA", branch:"BRANCH", branchVal:"A", colX:"X", colY:"Y", colZ:"Z", colR:"R",
+  bendAlert:"***BENDING ALERT***",
+  partName:"PART NAME :", partIssue:"ISSUE :", date:"DATE :", paint:"PAINTING CODE :", insul:"INSULATION CODE :",
+  program:"PROGRAM", serial:"SERIAL NUMBER", serialIssue:"ISSUE"
+};
+const LABEL_NAMES = {
+  item:"Item", issue:"Issue", line:"Line Nb", idno:"ID No", wp:"Working pressure", tp:"Resistance test pressure", cat:"Construction category",
+  bomItem:"Materiais – coluna item", bomDesc:"Materiais – descrição", bomNd:"Materiais – ND", bomRef:"Materiais – referência", bomLen:"Materiais – comprimento",
+  bendTitle:"Título Bending Data", branch:"Coluna Branch", branchVal:"Valor Branch", colX:"Coluna X", colY:"Coluna Y", colZ:"Coluna Z", colR:"Coluna R",
+  bendAlert:"Texto do alerta",
+  partName:"Part name", partIssue:"Issue (rodapé)", date:"Data", paint:"Painting code", insul:"Insulation code",
+  program:"Program", serial:"Serial number", serialIssue:"Issue (série)"
+};
+const blankSeg = () => ({ src:"lg", len:"", ang:"", to:"" });
+const blankEnd = () => ({ balao:"", tag:"", bra:false, coords:true, conn:{ tipo:"", lib:"", p:{} } });
+const EXEMPLO = {
+  header: { item:"P4125576", issue:"A1", line:"P0115705", idno:"KT50686R1", wp:"205.0 Bar", tp:"310.0 Bar", cat:"A",
+    partName:"SBG.4D10.TU.01.D240-U-TU-TT-BD-1", partIssue:"B", date:"19 JUIN 2014", paint:"C02C (RANGE E2)", insul:"N",
+    program:"", serial:"", serialIssue:"", obs:"OBS: ALTERAÇÃO CONFORME FTG-1431", bendAlert:true },
+  bom: [
+    { item:"1", desc:"COPPER PIPE DHP-R250 OD14X3", nd:"10", ref:"18LT100300153", len:"0.532 M" },
+    { item:"2", desc:"COPPER CONNECTING RUCH OD14, HP CONNECTING, RING FOR BRAZING, NUT AND SEALING RING", nd:"10", ref:"18RC0230F00237", len:"2" }
+  ],
+  od:14, rD:2.5, lmin:"",
+  start:{ x:67.981, y:1.125, z:4.845 },
+  segs:[
+    { src:"pt", x:67867, y:1125, z:4845 },
+    { src:"pt", x:67865, y:1223.2, z:5038 },
+    { src:"pt", x:67945.6, y:1183.2, z:5107.5 },
+    { src:"pt", x:67945.6, y:1076.5, z:5045.9 }
+  ],
+  ends:{
+    ini:{ balao:"1", tag:"P4125576#003", bra:true, coords:true, conn:{ tipo:"bra", lib:"", p:{} } },
+    fim:{ balao:"2", tag:"P4125576#005", bra:false, coords:true, conn:{ tipo:"bra", lib:"", p:{} } }
+  },
+  opts:{ bendLabels:true, legDims:true, hatch:true, ptNums:false, ptCoords:false, bendZ:true },
+  v:4
+};
+const VAZIO = {
+  header:{ item:"", issue:"", line:"", idno:"", wp:"", tp:"", cat:"", partName:"", partIssue:"", date:"", paint:"", insul:"",
+    program:"", serial:"", serialIssue:"", obs:"", bendAlert:false },
+  bom:[], od:14, rD:2.5, lmin:"",
+  start:{ x:"", y:"", z:"" },
+  segs:[blankSeg()],
+  ends:{ ini:blankEnd(), fim:blankEnd() },
+  opts:{ bendLabels:true, legDims:true, hatch:true, ptNums:true, ptCoords:true, bendZ:false },
+  v:4
+};
+const clone = o => JSON.parse(JSON.stringify(o));
+const STORE_KEY = "isometrico.v1", LIB_KEY = "isometrico.lib";
+
+/* ---------------- Utilidades ---------------- */
+const isBlank = v => v === "" || v == null;
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return isFinite(n) ? n : 0; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const fmt = (n, d=1) => { const r = Math.round(n * 10**d) / 10**d; return (Object.is(r,-0) ? 0 : r).toFixed(d).replace(/\.0+$/,"").replace(/(\.\d*?)0+$/,"$1"); };
+const fmtSigned = (n, d) => (n < 0 ? "-" : "+") + Math.abs(n).toFixed(d);
+const C30 = Math.cos(Math.PI/6), S30 = 0.5;
+const iso = p => [C30*(p[0]+p[1]), S30*(p[0]-p[1]) - p[2]];   // X baixo-direita, Y cima-direita, Z cima
+const add = (a,b) => a.map((v,i)=>v+b[i]), sub = (a,b) => a.map((v,i)=>v-b[i]), mul = (a,k) => a.map(v=>v*k);
+const len3 = a => Math.hypot(...a), norm = a => { const l = len3(a)||1; return mul(a,1/l); };
+const dot = (a,b) => a.reduce((s,v,i)=>s+v*b[i],0);
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const DEG = Math.PI/180;
+const rnd = (n, d=3) => { const r = Math.round(n*10**d)/10**d; return Object.is(r,-0) ? 0 : r; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+function wrap(text, max){
+  const out = []; let line = "";
+  for (const w of String(text||"").split(/\s+/).filter(Boolean)) {
+    if ((line + " " + w).trim().length > max && line) { out.push(line); line = w; }
+    else line = (line ? line + " " : "") + w;
+  }
+  if (line) out.push(line);
+  return out.length ? out : [""];
+}
+/* menor distância entre dois segmentos 3D */
+function segDist(p1, q1, p2, q2){
+  const d1 = sub(q1,p1), d2 = sub(q2,p2), r = sub(p1,p2);
+  const a = dot(d1,d1), e = dot(d2,d2), f = dot(d2,r);
+  let s, t;
+  if (a < 1e-12 && e < 1e-12) return len3(r);
+  if (a < 1e-12) { s = 0; t = Math.max(0, Math.min(1, f/e)); }
+  else {
+    const c = dot(d1,r);
+    if (e < 1e-12) { t = 0; s = Math.max(0, Math.min(1, -c/a)); }
+    else {
+      const b = dot(d1,d2), den = a*e - b*b;
+      s = den > 1e-12 ? Math.max(0, Math.min(1, (b*f - c*e)/den)) : 0;
+      t = (b*s + f)/e;
+      if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c/a)); }
+      else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b-c)/a)); }
+    }
+  }
+  return len3(sub(add(p1, mul(d1,s)), add(p2, mul(d2,t))));
+}
+
+/* ---------------- Migração de versões antigas ---------------- */
+function legacyVectors(o){ // versão 2 (modos xyz / ponto / ângulo)
+  const frameOf = dp => { let up = sub([0,0,1], mul(dp, dp[2])); if (len3(up) < 1e-6) up = sub([1,0,0], mul(dp, dp[0])); up = norm(up); return { up, right:cross(dp,up) }; };
+  const V = []; let cur = [0,0,0];
+  const st = [num(o.start?.x)*1000, num(o.start?.y)*1000, num(o.start?.z)*1000];
+  (o.segs||[]).forEach((s,i) => {
+    let v;
+    if (s.m === "pt") v = sub([num(s.px)*1000, num(s.py)*1000, num(s.pz)*1000], add(st, cur));
+    else if (s.m === "lra" && i > 0) {
+      const dp = norm(V[i-1]); const { up, right } = frameOf(dp);
+      const u = add(mul(up, Math.cos(num(s.rot)*DEG)), mul(right, Math.sin(num(s.rot)*DEG)));
+      v = mul(norm(add(mul(dp, Math.cos(num(s.ang)*DEG)), mul(u, Math.sin(num(s.ang)*DEG)))), num(s.len));
+    } else v = [num(s.dx), num(s.dy), num(s.dz)];
+    V.push(v); cur = add(cur, v);
+  });
+  return V;
+}
+function normalize(o){
+  o = o || {};
+  if (o.v !== 3 && o.v !== 4 && Array.isArray(o.segs)) {
+    const od = num(o.od) || 14;
+    const firstR = o.segs.find(x => !isBlank(x.r));
+    let rD = firstR ? num(firstR.r) : 2.5;
+    if (o.v === 2 && o.rUnit === "mm") rD = rD / od;
+    const V = o.v === 2 ? legacyVectors(o) : o.segs.map(s => [num(s.dx), num(s.dy), num(s.dz)]);
+    o.segs = V.map(v => ({ dx:rnd(v[0],2), dy:rnd(v[1],2), dz:rnd(v[2],2), ang:"" }));
+    o.rD = rnd(rD,3); o.v = 3;
+    ["ini","fim"].forEach(k => { if (o.ends?.[k]) o.ends[k].conn = o.ends[k].conn || { tipo:"", lib:"", p:{} }; });
+  }
+  if (o.v === 3 && Array.isArray(o.segs)) { // versão 3: deslocamentos X/Y/Z -> pontos
+    let cur = [num(o.start?.x)*1000, num(o.start?.y)*1000, num(o.start?.z)*1000];
+    o.segs = o.segs.map(x => {
+      if (isBlank(x.dx) && isBlank(x.dy) && isBlank(x.dz)) return blankSeg();
+      cur = add(cur, [num(x.dx), num(x.dy), num(x.dz)]);
+      return { src:"pt", x:rnd(cur[0],3), y:rnd(cur[1],3), z:rnd(cur[2],3) };
+    });
+  }
+  const base = clone(VAZIO);
+  const n = Object.assign(base, o);
+  n.header = Object.assign(clone(VAZIO.header), o.header || {});
+  n.labels = Object.assign(clone(LABELS), o.labels || {});
+  n.opts = Object.assign(clone(VAZIO.opts), o.opts || {});
+  n.start = Object.assign({ x:"", y:"", z:"" }, o.start || {});
+  n.ends = { ini:Object.assign(blankEnd(), o.ends?.ini || {}), fim:Object.assign(blankEnd(), o.ends?.fim || {}) };
+  ["ini","fim"].forEach(k => { const c = n.ends[k].conn = Object.assign({ tipo:"", lib:"", p:{} }, n.ends[k].conn || {}); c.p = c.p || {}; });
+  if (!Array.isArray(n.bom)) n.bom = [];
+  if (!Array.isArray(n.segs) || !n.segs.length) n.segs = [blankSeg()];
+  n.ptMode = n.ptMode === "rel" ? "rel" : "abs";
+  n.segs = n.segs.map(x => x.src === "pt" ? { src:"pt", x:x.x ?? "", y:x.y ?? "", z:x.z ?? "" }
+                          : x.src === "rel" ? { src:"rel", dx:x.dx ?? "", dy:x.dy ?? "", dz:x.dz ?? "" }
+                                           : { src:"lg", len:x.len ?? "", ang:x.ang ?? "", to:x.to ?? "", ...(x.u ? { u:x.u } : {}) });
+  n.v = 4;
+  return n;
+}
+let S, LIB;
+try { S = normalize(JSON.parse(localStorage.getItem(STORE_KEY)) || clone(EXEMPLO)); } catch(e) { S = normalize(clone(EXEMPLO)); }
+try { LIB = JSON.parse(localStorage.getItem(LIB_KEY)) || { items:[] }; } catch(e) { LIB = { items:[] }; }
+if (!Array.isArray(LIB.items)) LIB.items = [];
+function persist(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch(e) {} spoolTouch(); }
+function persistLib(){ try { localStorage.setItem(LIB_KEY, JSON.stringify(LIB)); } catch(e) {} }
+
+/* ---------------- Geometria + validação ---------------- */
+const AX = { "+X":[1,0,0], "-X":[-1,0,0], "+Y":[0,1,0], "-Y":[0,-1,0], "+Z":[0,0,1], "-Z":[0,0,-1] };
+const AX_LABEL = { "+X":"+X", "-X":"−X", "+Y":"+Y", "-Y":"−Y", "+Z":"+Z ↑", "-Z":"−Z ↓" };
+const axisOf = d => { for (const k in AX) if (dot(AX[k], d) > 0.99999) return k; return "livre"; };
+/* eixo que, projetado no plano perpendicular ao trecho anterior, dá a direção da curva */
+const bendAxisOf = (dp, u) => { for (const k in AX) { const u0 = sub(AX[k], mul(dp, dot(AX[k], dp))); if (len3(u0) > 1e-6 && dot(norm(u0), u) > 0.99999) return k; } return "livre"; };
+const startMM = () => [num(S.start.x)*1000, num(S.start.y)*1000, num(S.start.z)*1000];
+/* Resolve cada linha: "lg" = comprimento + grau + para onde curvar; "pt" = coordenada do ponto final (mm).
+   Retorna vetores (mm), pontos absolutos e, para cada linha, os valores equivalentes da outra forma. */
+function resolveSegs(){
+  const st = startMM(); let cur = [0,0,0], dp = null;
+  const rows = [], V = [], info = [], issues = [];
+  const issue = (i, fields, msg, lvl="err") => issues.push({ lvl, rows:[i], fields, msg });
+  S.segs.forEach((s,i) => {
+    const inf = info[i] = { blank:true };
+    let v = null;
+    if (s.src === "pt") {
+      if (isBlank(s.x) && isBlank(s.y) && isBlank(s.z)) return;
+      v = sub([num(s.x), num(s.y), num(s.z)], add(st, cur));
+    } else if (s.src === "rel") {
+      if (isBlank(s.dx) && isBlank(s.dy) && isBlank(s.dz)) return;
+      v = [num(s.dx), num(s.dy), num(s.dz)];
+    } else {
+      if (isBlank(s.len)) { if (!isBlank(s.to) || !isBlank(s.ang)) issue(i, ["len"], `Trecho ${i+1}: informe o comprimento.`, "warn"); return; }
+      const Lg = num(s.len);
+      const pick = () => AX[s.to] || (s.to === "livre" && Array.isArray(s.u) ? norm(s.u) : null);
+      if (!dp) {
+        const d = pick();
+        if (!d) { issue(i, ["to"], `Trecho ${i+1}: escolha a direção do primeiro trecho (+X, −Y, +Z…).`); return; }
+        v = mul(d, Lg);
+      } else {
+        const g = isBlank(s.ang) ? 90 : num(s.ang);
+        if (g < 0 || g >= 180) { issue(i, ["ang"], `Trecho ${i+1}: o grau da curva deve ficar entre 0° e 179°.`); return; }
+        if (g < 1e-9) v = mul(dp, Lg);
+        else {
+          const T = pick();
+          if (!T) { issue(i, ["to"], `Trecho ${i+1}: escolha para onde a curva de ${fmt(g,1)}° vai (+X, −Y, +Z…).`); return; }
+          const u0 = sub(T, mul(dp, dot(T, dp)));
+          if (len3(u0) < 1e-6) { issue(i, ["to"], `Trecho ${i+1}: "${AX_LABEL[s.to] || s.to}" é a mesma direção do trecho anterior (ou a oposta). Escolha para onde curvar.`); return; }
+          v = mul(norm(add(mul(dp, Math.cos(g*DEG)), mul(norm(u0), Math.sin(g*DEG)))), Lg);
+        }
+      }
+    }
+    v = v.map(n => rnd(n, 4));
+    const prevDir = dp;
+    rows.push(i); V.push(v); cur = add(cur, v);
+    inf.blank = false; inf.v = v; inf.P = add(st, cur); inf.len = len3(v);
+    if (len3(v) > 1e-9) {
+      const d = norm(v);
+      if (!prevDir) { inf.ang = null; inf.to = axisOf(d); inf.u = d; }
+      else {
+        const a = Math.acos(Math.max(-1, Math.min(1, dot(prevDir, d))));
+        inf.ang = a / DEG;
+        const u0 = sub(d, mul(prevDir, Math.cos(a)));
+        if (len3(u0) > 1e-9) { const u = norm(u0); inf.to = bendAxisOf(prevDir, u); inf.u = u; } else { inf.to = ""; inf.u = null; }
+      }
+      dp = d;
+    }
+  });
+  return { rows, V, info, issues };
+}
+function geometry(){
+  const R = resolveSegs();
+  const { rows, V } = R;
+  const pts = [[0,0,0]];
+  V.forEach(v => pts.push(add(pts[pts.length-1], v)));
+  const od = num(S.od), R0 = Math.max(0, num(S.rD)) * od;
+  const bends = [];
+  let developed = 0;
+  V.forEach(v => developed += len3(v));
+  for (let i = 1; i < pts.length-1; i++) {
+    const la = len3(sub(pts[i], pts[i-1])), lb = len3(sub(pts[i+1], pts[i]));
+    const a = norm(sub(pts[i], pts[i-1])), b = norm(sub(pts[i+1], pts[i]));
+    const th = (la < 1e-9 || lb < 1e-9) ? 0 : Math.acos(Math.max(-1, Math.min(1, dot(a,b))));
+    let r = R0;
+    const t0 = th > 1e-6 && th < Math.PI - 1e-6 ? r * Math.tan(th/2) : 0;
+    let t = t0;
+    const lim = Math.min(la, lb) * 0.49;
+    if (t > lim) { t = lim; r = th > 1e-6 ? t / Math.tan(th/2) : 0; }
+    if (th > 1e-6 && r > 0) developed -= (2*t - r*th);
+    bends.push({ i, th, r, t, t0, a, b });
+  }
+  return { pts, bends, developed, V, rows, od, info:R.info, issues:R.issues };
+}
+const isPtSrc = x => x === "pt" || x === "rel";
+const srcFields = i => isPtSrc(S.segs[i]?.src) ? ["x","y","z"] : ["len"];
+function validate(G){
+  const errs = [...G.issues];
+  const { V, rows, bends, pts, od } = G;
+  const lmin = num(S.lmin);
+  const n = V.length;
+  const push = (lvl, rowList, fields, msg) => errs.push({ lvl, rows:rowList, fields, msg });
+  V.forEach((v,k) => { if (len3(v) < 1e-9) push("err", [rows[k]], srcFields(rows[k]), `Trecho ${rows[k]+1}: sem comprimento (o ponto final é igual ao anterior).`); });
+  bends.forEach((b,j) => {
+    const ra = rows[j], rb = rows[j+1];
+    if (len3(V[j]) < 1e-9 || len3(V[j+1]) < 1e-9) return;
+    if (b.th > Math.PI - 0.5*DEG) push("err", [rb], srcFields(rb), `Trechos ${ra+1} e ${rb+1}: o tubo volta sobre si mesmo (180°).`);
+    else if (b.th < 0.05*DEG) push("warn", [rb], srcFields(rb), `Trechos ${ra+1} e ${rb+1} estão alinhados: não há curva entre eles (podem ser um trecho só).`);
+  });
+  if (num(S.rD) > 0) V.forEach((v,k) => {
+    const L = len3(v); if (L < 1e-9) return;
+    const tS = k > 0 ? bends[k-1].t0 : 0, tE = k < n-1 ? bends[k].t0 : 0;
+    const need = tS + tE + lmin;
+    if (L + 1e-6 < need) {
+      const parts = [];
+      if (tS) parts.push(`curva anterior ${fmt(tS,1)}`); if (tE) parts.push(`próxima curva ${fmt(tE,1)}`); if (lmin) parts.push(`reta mínima ${fmt(lmin,1)}`);
+      push("err", [rows[k]], srcFields(rows[k]), `Trecho ${rows[k]+1}: reta curta demais para curvar – precisa de ${fmt(need,1)} mm (${parts.join(" + ")}), tem ${fmt(L,1)} mm.`);
+    }
+  });
+  for (let a = 0; a < n; a++) for (let b = a+2; b < n; b++) {
+    const d = segDist(pts[a], pts[a+1], pts[b], pts[b+1]);
+    if (d < od - 1e-6) push("err", [rows[a], rows[b]], [], `Interferência entre os trechos ${rows[a]+1} e ${rows[b]+1}: eixos a ${fmt(d,1)} mm (diâmetro ${fmt(od,1)} mm).`);
+  }
+  if (num(S.od) <= 0) push("err", [], [], "Informe o diâmetro externo do tubo.");
+  return errs;
+}
+
+/* ---------------- Conexões: parâmetros e ajuste de corte ---------------- */
+function connParams(c){
+  const t = TYPES[c?.tipo]; if (!t) return null;
+  const p = {}; t.params.forEach(([k]) => p[k] = num(c.p?.[k])); return p;
+}
+function connE(c){ const t = TYPES[c?.tipo]; if (!t) return 0; return t.E(connParams(c)); }
+
+/* ---------------- Símbolos isométricos ---------------- */
+/* desenha o símbolo da conexão na ponta p; u = direção para fora do tubo; v = perpendicular; s = escala */
+function symbolSVG(tipo, p, u, v, s=1, sw=0.22){
+  const q = (a,b) => [p[0] + (u[0]*a + v[0]*b)*s, p[1] + (u[1]*a + v[1]*b)*s];
+  const ln = (a1,b1,a2,b2,w=sw) => { const A = q(a1,b1), B = q(a2,b2); return `<line x1="${A[0].toFixed(2)}" y1="${A[1].toFixed(2)}" x2="${B[0].toFixed(2)}" y2="${B[1].toFixed(2)}" stroke-width="${w}"/>`; };
+  const poly = (list, fill="#fff") => `<polygon points="${list.map(([a,b]) => q(a,b).map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="${fill}" stroke-width="${sw}"/>`;
+  const dotAt = (a,b,r=0.45) => { const A = q(a,b); return `<circle cx="${A[0].toFixed(2)}" cy="${A[1].toFixed(2)}" r="${(r*s).toFixed(2)}" stroke="none"/>`; };
+  const rect = (a1,a2,h) => poly([[a1,-h],[a2,-h],[a2,h],[a1,h]]);
+  switch (tipo) {
+    case "flWN": return ln(0,-2.3,0,2.3,sw*1.6) + ln(-0.9,-2.3,-0.9,2.3) + ln(-0.9,-1.2,-2.2,-0.75) + ln(-0.9,1.2,-2.2,0.75) + dotAt(-2.4,0);
+    case "flSO": return ln(0,-2.3,0,2.3,sw*1.6) + ln(-1,-2.3,-1,2.3) + dotAt(-1.25,0);
+    case "flSW": return ln(0,-2.3,0,2.3,sw*1.6) + ln(-1,-2.3,-1,2.3) + ln(-1,-1.1,-2.2,-1.1) + ln(-1,1.1,-2.2,1.1) + dotAt(-2.4,0,0.35);
+    case "flBL": return ln(0,-2.3,0,2.3,sw*1.6) + ln(-1,-2.3,-1,2.3) + ln(0.5,-2.3,0.5,2.3,sw*2.4) + ln(1.4,-2.3,1.4,2.3) + ln(0.5,-2.3,1.4,-2.3) + ln(0.5,2.3,1.4,2.3);
+    case "thM":  return ln(0,-1.8,0,1.8,sw*1.6) + [-0.5,-1.1,-1.7].map(a => ln(a+0.35,-1,a-0.35,1)).join("");
+    case "thU":  return ln(0,-1.8,0,1.8,sw*1.6) + rect(0.25,1.6,1.4) + ln(0.92,-1.4,0.92,1.4) + ln(1.85,-1.8,1.85,1.8,sw*1.6);
+    case "erm":  return rect(-1.8,0,1.7) + poly([[0,-1.1],[1.3,-0.5],[1.3,0.5],[0,1.1]]) + ln(-0.9,-1.7,-0.9,1.7,sw*0.7);
+    case "crv":  return rect(0,3,1.25) + ln(0.7,-1.25,0.7,1.25) + ln(2.3,-1.25,2.3,1.25) + ln(1.5,-0.5,1.5,0.5,sw*0.7);
+    case "stb":  return rect(-1.6,1.6,1.7) + ln(-0.6,1.7,-0.6,2.6) + ln(0.6,1.7,0.6,2.6) + ln(-0.6,2.6,0.6,2.6) + ln(0,-1.7,0,1.7,sw*0.6);
+    case "grv":  return rect(-1.6,1.6,1.7) + ln(-0.9,-1.1,-0.9,1.1,sw*0.7) + ln(0.9,-1.1,0.9,1.1,sw*0.7) + ln(0,-1.7,0,1.7,sw*0.6);
+    case "bra":  return ln(0,-1.8,0,1.8,sw*1.6) + rect(-1.9,0,1.1) + dotAt(-2.1,0);
+    default: return "";
+  }
+}
+function symbolPreview(tipo){
+  const p = [70,20], u = [1,0], v = [0,-1];
+  const pipe = tipo === "crv" || tipo === "stb" || tipo === "grv" || tipo === "thU" ? `<line x1="8" y1="20" x2="112" y2="20" stroke-width="1.4"/>` : `<line x1="8" y1="20" x2="70" y2="20" stroke-width="1.4"/>`;
+  return `<svg viewBox="0 0 120 40" xmlns="http://www.w3.org/2000/svg"><g stroke="#000" fill="#000">${pipe}${symbolSVG(tipo, p, u, v, 5, 0.7)}</g></svg>`;
+}
+
+/* ---------------- Figuras de leitura (corte esquemático) ---------------- */
+function figure(tipo){
+  // eixo y=62; tubo raio 11; ponto de referência R; ponta do tubo T
+  const Y = 62, ro = 11, ri = 7;
+  let parts = [], R, T, extra = [], dims = [], marks = [], rightPipe = null;
+  const rect = (x,y,w,h,f="#e8edf3") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" stroke="#1d2330" stroke-width="1"/>`;
+  const pol = (pts,f="#e8edf3") => `<polygon points="${pts.map(p=>p.join(",")).join(" ")}" fill="${f}" stroke="#1d2330" stroke-width="1"/>`;
+  const weld = (x,y,up=true) => pol([[x-5,y],[x+5,y],[x,up?y-6:y+6]], "#1d2330");
+  switch (tipo) {
+    case "flWN":
+      T = 148; R = 222;
+      parts.push(pol([[152,Y-ro],[192,Y-17],[192,Y+17],[152,Y+ro]]), rect(192,Y-40,24,80), rect(216,Y-26,6,52));
+      extra.push(weld(150,Y-ro), weld(150,Y+ro,false));
+      dims.push([152,222,14,"A"], [148,152,30,"g"]); marks.push([150,"S"],[222,"F"]); break;
+    case "flSO":
+      T = 200; R = 212;
+      parts.push(rect(176,Y-40,30,80), rect(206,Y-26,6,52));
+      extra.push(weld(173,Y-ro), weld(173,Y+ro,false), pol([[200,Y-ri],[200,Y-ri-6],[206,Y-ri]],"#1d2330"));
+      dims.push([200,212,14,"r"]); marks.push([212,"F"]); break;
+    case "flSW":
+      T = 191; R = 222;
+      parts.push(rect(160,Y-17,32,34), rect(192,Y-40,24,80), rect(216,Y-26,6,52), rect(194,Y-ri,28,ri*2,"#fff"));
+      extra.push(weld(157,Y-ro), weld(157,Y+ro,false));
+      dims.push([194,222,14,"B"], [191,194,30,"g"]); marks.push([222,"F"]); break;
+    case "flBL":
+      T = 148; R = 222;
+      parts.push(pol([[152,Y-ro],[192,Y-17],[192,Y+17],[152,Y+ro]]), rect(192,Y-40,24,80), rect(216,Y-26,6,52), rect(222,Y-26,4,52,"#c9b37a"), rect(226,Y-40,24,80,"#d7dde6"));
+      extra.push(weld(150,Y-ro), weld(150,Y+ro,false));
+      dims.push([222,226,14,"j"]); marks.push([222,"F"]); break;
+    case "thM":
+      T = 200; R = 170;
+      parts.push(rect(170,Y-28,70,56), rect(170,Y-ro,30,ro*2,"#fff"));
+      for (let x = 172; x < 200; x += 4) extra.push(`<line x1="${x}" y1="${Y-ro}" x2="${x+3}" y2="${Y-ro-4}" stroke="#1d2330"/>`,`<line x1="${x}" y1="${Y+ro}" x2="${x+3}" y2="${Y+ro+4}" stroke="#1d2330"/>`);
+      dims.push([170,200,14,"e"]); marks.push([170,"R"]); break;
+    case "thU":
+      T = 185; R = 210;
+      parts.push(rect(170,Y-28,40,56), rect(210,Y-32,40,64,"#d7dde6"), rect(170,Y-ro,15,ro*2,"#fff"));
+      rightPipe = [235, 300];
+      dims.push([170,210,10,"c"], [170,185,28,"e"]); marks.push([210,"C"]); break;
+    case "erm":
+      T = 215; R = 170;
+      parts.push(rect(200,Y-26,60,52), rect(170,Y-30,30,60,"#d7dde6"), pol([[196,Y-ro],[206,Y-ro-4],[206,Y+ro+4],[196,Y+ro]],"#c9b37a"), rect(215,Y-ri,45,ri*2,"#fff"));
+      dims.push([170,215,14,"i"]); marks.push([170,"R"]); break;
+    case "crv":
+      T = 205; R = 160;
+      parts.push(rect(160,Y-17,90,34), `<line x1="205" y1="${Y-17}" x2="205" y2="${Y+17}" stroke="#1d2330" stroke-dasharray="3 2"/>`);
+      [178,232].forEach(x => extra.push(pol([[x-6,Y-17],[x+6,Y-17],[x,Y-12]],"#1d2330"), pol([[x-6,Y+17],[x+6,Y+17],[x,Y+12]],"#1d2330")));
+      rightPipe = [205, 300];
+      extra.push(`<line x1="160" y1="${Y-ro-14}" x2="160" y2="${Y-ro}" stroke="#c62828" stroke-width="1.5"/>`, `<text x="160" y="${Y-ro-16}" font-size="8" fill="#c62828" text-anchor="middle">marca de inserção</text>`);
+      dims.push([160,205,14,"i"]); marks.push([160,"R"]); break;
+    case "stb":
+      T = 196; R = 200;
+      parts.push(rect(165,Y-20,70,40,"#d7dde6"), rect(190,Y-32,20,12));
+      rightPipe = [204, 300];
+      dims.push([196,204,30,"g"], [165,235,8,"B"]); marks.push([200,"C"]); break;
+    case "grv":
+      T = 196; R = 200;
+      parts.push(`<path d="M168 ${Y-20} Q200 ${Y-34} 232 ${Y-20} L232 ${Y+20} Q200 ${Y+34} 168 ${Y+20} Z" fill="#d7dde6" stroke="#1d2330"/>`);
+      rightPipe = [204, 300];
+      [176,224].forEach(x => extra.push(`<line x1="${x}" y1="${Y-ro}" x2="${x}" y2="${Y-ro+3}" stroke="#1d2330" stroke-width="3"/>`));
+      dims.push([196,204,30,"g"], [176,196,10,"a"]); marks.push([200,"C"]); break;
+    case "bra":
+      T = 195; R = 232;
+      parts.push(rect(170,Y-17,62,34), rect(170,Y-ro,25,ro*2,"#fff"), rect(232,Y-22,24,44,"#d7dde6"), `<circle cx="229" cy="${Y-14}" r="2.5" fill="#333"/>`, `<circle cx="229" cy="${Y+14}" r="2.5" fill="#333"/>`);
+      extra.push(pol([[164,Y-ro-6],[170,Y-ro],[164,Y-ro]],"#c9b37a"), pol([[164,Y+ro+6],[170,Y+ro],[164,Y+ro]],"#c9b37a"));
+      dims.push([195,232,14,"A"], [170,195,30,"i"], [170,232,2,"A + i"]); marks.push([170,"BRA"],[232,"F"]); break;
+  }
+  const X0 = 12;
+  const pipe = (x1,x2) => `<rect x="${x1}" y="${Y-ro}" width="${x2-x1}" height="${ro*2}" fill="#d9a06b" stroke="#1d2330"/><rect x="${x1}" y="${Y-ri}" width="${x2-x1}" height="${ri*2}" fill="#fff" stroke="#1d2330" stroke-width=".6"/>`;
+  const dim = (x1,x2,y,lab,col="#1d2330") => {
+    const mid = (x1+x2)/2;
+    return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" marker-start="url(#fa)" marker-end="url(#fa)"/>`+
+      `<line x1="${x1}" y1="${y-4}" x2="${x1}" y2="${Y}" stroke="${col}" stroke-width=".5" stroke-dasharray="2 2"/>`+
+      `<line x1="${x2}" y1="${y-4}" x2="${x2}" y2="${Y}" stroke="${col}" stroke-width=".5" stroke-dasharray="2 2"/>`+
+      `<text x="${mid}" y="${y-3}" font-size="9" text-anchor="middle" fill="${col}" font-weight="600">${lab}</text>`;
+  };
+  const dimB = (x1,x2,y,lab,col) => {
+    return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" marker-start="url(#fa)" marker-end="url(#fa)"/>`+
+      `<line x1="${x2}" y1="${Y+ro}" x2="${x2}" y2="${y+4}" stroke="${col}" stroke-width=".5" stroke-dasharray="2 2"/>`+
+      `<text x="${x1+4}" y="${y-3}" font-size="8" fill="${col}">${lab}</text>`;
+  };
+  const markTxt = marks.map(([x,l]) => `<text x="${x}" y="${Y+52}" font-size="8.5" text-anchor="middle" fill="#1f3a5f" font-weight="700">${l}</text><line x1="${x}" y1="${Y+42}" x2="${x}" y2="${Y+30}" stroke="#1f3a5f" stroke-width=".6"/>`).join("");
+  return `<svg class="fig" viewBox="0 -12 310 172" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,Arial,sans-serif">
+    <defs><marker id="fa" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,2 L10,5 L0,8 z" fill="#1d2330"/></marker></defs>
+    <line x1="4" y1="${Y}" x2="306" y2="${Y}" stroke="#888" stroke-dasharray="8 3 2 3" stroke-width=".6"/>
+    ${parts.join("")}
+    ${pipe(X0, T)}${rightPipe ? pipe(rightPipe[0], rightPipe[1]) : ""}
+    ${extra.join("")}
+    ${dims.map(d => dim(...d)).join("")}
+    ${markTxt}
+    ${dimB(X0, R, 128, "cota do isométrico (até " + (marks.find(m=>m[0]===R)?.[1] || "R") + ")", "#1f3a5f")}
+    ${dimB(X0, T, 146, "comprimento de corte do tubo", "#b26a00")}
+  </svg>`;
+}
+
+/* ---------------- Desenho da folha ---------------- */
+const SHEET = { x0:8, y0:10, x1:289, y1:200, hdr:24, leftX:88, botY:192 };
+let svgParts;
+const P = s => svgParts.push(s);
+const T = (x,y,txt,size=2.2,opt="") => P(`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${size}" ${opt}>${esc(txt)}</text>`);
+const L = (x1,y1,x2,y2,w=0.18,extra="") => P(`<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke-width="${w}" ${extra}/>`);
+const R = (x,y,w,h,sw=0.25) => P(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke-width="${sw}"/>`);
+
+function drawFrame(V){
+  const LB = S.labels, H = S.header, {x0,y0,x1,y1,hdr,leftX,botY} = SHEET;
+  R(4,4,289,202,0.15);
+  R(x0,y0,x1-x0,y1-y0,0.35);
+  L(x0,hdr,x1,hdr,0.35);
+  const cols = [
+    [x0, LB.item, H.item, 4], [60, LB.issue, H.issue, 3.4], [80, LB.line, H.line, 3.4], [122, LB.idno, H.idno, 3.4],
+    [168, LB.wp, H.wp, 3.2], [222, LB.tp, H.tp, 3.2], [264, LB.cat, H.cat, 3.2]
+  ];
+  cols.forEach((c,k) => {
+    if (k) L(c[0], y0, c[0], hdr, 0.35);
+    const nx = k < cols.length-1 ? cols[k+1][0] : x1;
+    const lab = String(c[1]||"").split("|");
+    if (lab.length === 1) {
+      T(c[0]+1.5, 18.6, lab[0], 2.1);
+      const lw = lab[0].length * 1.25 + 2.5;
+      T(c[0]+1.5+lw, 18.8, c[2], c[3]);
+    } else {
+      T(c[0]+1.5, 16.4, lab[0], 2.1); T(c[0]+1.5, 20.6, lab[1], 2.1);
+      T(nx-1.5, 20.6, c[2], c[3], 'text-anchor="end"');
+    }
+  });
+  L(leftX, hdr, leftX, botY, 0.35);
+  const bc = [x0, 14, 48, 56, 73, leftX];
+  L(x0, 31, leftX, 31, 0.25);
+  [[LB.bomItem,0],[LB.bomDesc,1],[LB.bomNd,2],[LB.bomRef,3],[LB.bomLen,4]].forEach(([t,i]) => {
+    const parts = String(t||"").split("|"), mid = i===2 || i===4;
+    const xx = mid ? (bc[i]+bc[i+1])/2 : bc[i]+0.8, opt = (mid ? 'text-anchor="middle" ' : '') + 'font-style="italic"';
+    if (parts.length === 1) T(xx, 28.5, parts[0], 1.7, opt);
+    else { T(xx, 27, parts[0], 1.6, opt); T(xx, 29.6, parts.slice(1).join(" "), 1.6, opt); }
+  });
+  const bomBottom = 128;
+  [1,2,3,4].forEach(i => L(bc[i], hdr, bc[i], bomBottom, 0.25));
+  let y = 34.5;
+  S.bom.forEach(b => {
+    const lines = wrap(b.desc, 24);
+    if (y > bomBottom - 2) return;
+    T(bc[0]+2.5, y, b.item, 1.5, 'text-anchor="middle"');
+    lines.forEach((ln,j) => { if (y + j*2.2 < bomBottom-1) T(bc[1]+0.8, y + j*2.2, ln, 1.5); });
+    T(bc[2]+1, y, b.nd, 1.5); T(bc[3]+0.8, y, b.ref, 1.5); T(bc[4]+0.8, y, b.len, 1.5);
+    y += lines.length*2.2 + 1.2;
+  });
+  L(x0, bomBottom, leftX, bomBottom, 0.35);
+  const bd = [x0, 13.5, 32, 51, 70, leftX];
+  T((bd[1]+leftX)/2, 132.6, LB.bendTitle, 2.3, 'text-anchor="middle"');
+  L(bd[1], 134.5, leftX, 134.5, 0.25);
+  [LB.colX,LB.colY,LB.colZ,LB.colR].forEach((t,i) => T((bd[i+1]+bd[i+2])/2, 138.7, t, 2.6, 'text-anchor="middle"'));
+  L(x0, 140.5, leftX, 140.5, 0.25);
+  L(bd[1], bomBottom, bd[1], 185, 0.25);
+  [2,3,4].forEach(i => L(bd[i], 134.5, bd[i], 185, 0.25));
+  P(`<text x="11.6" y="137" font-size="1.9" transform="rotate(-90 11.6 137)" text-anchor="middle">${esc(LB.branch)}</text>`);
+  V.forEach((v,i) => {
+    const yy = 144 + i*3.4; if (yy > 184) return;
+    T(10.8, yy, LB.branchVal, 1.6, 'text-anchor="middle"');
+    v.forEach((n,k) => T(bd[k+1]+2, yy, rnd(n,1).toFixed(1), 1.6));
+    if (i < V.length-1 && num(S.rD) > 0) T(bd[4]+2, yy, num(S.rD).toFixed(2) + "D", 1.6);
+  });
+  L(x0, 185, leftX, 185, 0.25);
+  if (H.bendAlert) T((x0+leftX)/2, 190, LB.bendAlert, 2.8, 'text-anchor="middle"');
+  L(x0, botY, x1, botY, 0.35);
+  const fy = (botY + y1)/2 + 1.2;
+  T(x0+1.5, fy, LB.partName + " " + (H.partName||""), 2.3);
+  L(124, botY, 124, y1, 0.25); T(126, fy, LB.partIssue + "  " + (H.partIssue||""), 2.3);
+  L(146, botY, 146, y1, 0.25); T(148, fy, LB.date + " " + (H.date||""), 2.3);
+  L(185, botY, 185, y1, 0.25);
+  const cx = 196;
+  R(cx, botY, 50, 8, 0.25); L(cx, botY+4, cx+50, botY+4, 0.2); L(cx+16, botY, cx+16, y1, 0.2);
+  T(cx+1, botY+2.8, LB.paint, 1.25); T(cx+1, botY+6.8, LB.insul, 1.25);
+  T(cx+17, botY+3.2, H.paint, 2); T(cx+17, botY+7.2, H.insul, 2);
+  L(246, botY, 246, y1, 0.25); L(262, botY, 262, y1, 0.25); L(281, botY, 281, y1, 0.25);
+  T(247, botY+2.2, LB.program, 1.2); T(247, botY+6.6, H.program, 1.8);
+  T(263, botY+2.2, LB.serial, 1.2); T(263, botY+6.6, H.serial, 1.5);
+  T(282, botY+2.2, LB.serialIssue, 1.2); T(285, botY+6.6, H.serialIssue, 1.8, 'text-anchor="middle"');
+}
+
+const add2 = (a,b) => [a[0]+b[0], a[1]+b[1]], mul2 = (a,k) => [a[0]*k, a[1]*k];
+function arrowDim(p1, p2, n, d, label){
+  const a = add2(p1, mul2(n,d)), b = add2(p2, mul2(n,d));
+  L(p1[0]+n[0]*0.8, p1[1]+n[1]*0.8, a[0]+n[0]*1.2, a[1]+n[1]*1.2, 0.13);
+  L(p2[0]+n[0]*0.8, p2[1]+n[1]*0.8, b[0]+n[0]*1.2, b[1]+n[1]*1.2, 0.13);
+  L(a[0], a[1], b[0], b[1], 0.15, 'marker-start="url(#arr)" marker-end="url(#arr)"');
+  textAlong(a, b, n, label, 2.3);
+}
+function textAlong(a, b, n, label, size, off=1){
+  const m = [(a[0]+b[0])/2 + n[0]*off, (a[1]+b[1])/2 + n[1]*off];
+  let ang = Math.atan2(b[1]-a[1], b[0]-a[0]) * 180/Math.PI;
+  if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+  const base = n[1] <= 0 || Math.abs(ang) > 80 ? "" : 'dominant-baseline="hanging"';
+  P(`<text x="${m[0].toFixed(2)}" y="${m[1].toFixed(2)}" font-size="${size}" text-anchor="middle" ${base} transform="rotate(${ang.toFixed(2)} ${m[0].toFixed(2)} ${m[1].toFixed(2)})">${esc(label)}</text>`);
+}
+
+function drawIso(G, errRows){
+  const { pts, bends, V } = G;
+  if (V.length === 0) {
+    T((SHEET.leftX + SHEET.x1)/2, 110, "Preencha o primeiro trecho (X, Y, Z) para começar o desenho.", 3, 'text-anchor="middle" fill="#999"');
+    return;
+  }
+  const area = { x0: SHEET.leftX + 40, y0: 58, x1: SHEET.x1 - 40, y1: SHEET.botY - 30 };
+  const shapes3d = [...pts];
+  V.forEach((d,i) => { const p = pts[i]; shapes3d.push(add(p,[d[0],0,0]), add(p,[d[0],d[1],0])); });
+  const proj = shapes3d.map(iso);
+  let mnx=Infinity,mny=Infinity,mxx=-Infinity,mxy=-Infinity;
+  proj.forEach(([x,y]) => { mnx=Math.min(mnx,x); mny=Math.min(mny,y); mxx=Math.max(mxx,x); mxy=Math.max(mxy,y); });
+  const w = Math.max(mxx-mnx, 1), h = Math.max(mxy-mny, 1);
+  const k = Math.min((area.x1-area.x0)/w, (area.y1-area.y0)/h);
+  const ox = (area.x0+area.x1)/2 - (mnx+mxx)/2*k, oy = (area.y0+area.y1)/2 - (mny+mxy)/2*k;
+  const sc = p => { const q = iso(p); return [q[0]*k + ox, q[1]*k + oy]; };
+  const C = (() => { const ps = pts.map(sc); return [ps.reduce((s,p)=>s+p[0],0)/ps.length, ps.reduce((s,p)=>s+p[1],0)/ps.length]; })();
+  const away = (p, n) => { const v = [p[0]-C[0], p[1]-C[1]]; return (v[0]*n[0]+v[1]*n[1]) >= 0 ? n : [-n[0],-n[1]]; };
+
+  // destaque de erros (só na tela, não sai na impressão/exportação)
+  const ov = [];
+  V.forEach((v,i) => { if (errRows.has(G.rows[i])) { const a = sc(pts[i]), b = sc(pts[i+1]); ov.push(`<line x1="${a[0].toFixed(2)}" y1="${a[1].toFixed(2)}" x2="${b[0].toFixed(2)}" y2="${b[1].toFixed(2)}" stroke="#e53935" stroke-opacity=".35" stroke-width="3.2" stroke-linecap="round"/>`); } });
+  if (ov.length) P(`<g id="errOverlay">${ov.join("")}</g>`);
+
+  V.forEach((d,i) => {
+    const nz = d.filter(v => Math.abs(v) > 1e-9).length;
+    if (nz < 2) return;
+    const p = pts[i], e = pts[i+1];
+    const tris = [];
+    if (Math.abs(d[2]) < 1e-9) tris.push([p, add(p,[d[0],0,0]), e]);
+    else {
+      const hh = add(p,[d[0],d[1],0]);
+      if (Math.abs(d[0]) > 1e-9 && Math.abs(d[1]) > 1e-9) tris.push([p, add(p,[d[0],0,0]), hh]);
+      tris.push([p, hh, e]);
+    }
+    tris.forEach(t => {
+      const q = t.map(sc);
+      if (S.opts.hatch) P(`<polygon points="${q.map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="url(#hatch)" stroke="none"/>`);
+      L(q[0][0],q[0][1],q[1][0],q[1][1],0.15); L(q[1][0],q[1][1],q[2][0],q[2][1],0.15);
+    });
+    if (S.opts.legDims) {
+      let cur = p;
+      [[d[0],0,0],[0,d[1],0],[0,0,d[2]]].forEach(c => {
+        if (len3(c) < 1e-9) return;
+        const nx = add(cur, c), a = sc(cur), b = sc(nx);
+        const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
+        const n = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
+        textAlong(a, b, n, fmt(len3(c)), 1.9, 1.2);
+        cur = nx;
+      });
+    }
+  });
+
+  // desenho unifilar: linha reta de ponto a ponto (sem representar o raio)
+  const path = pts.map(sc);
+  P(`<polyline points="${path.map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="none" stroke-width="0.9" stroke-linejoin="miter" stroke-linecap="butt"/>`);
+
+  V.forEach((v,i) => {
+    const a = sc(pts[i]), b = sc(pts[i+1]);
+    const L3 = len3(v); if (L3 < 1e-9) return;
+    const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
+    const n = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
+    arrowDim(a, b, n, 6.5, fmt(L3));
+  });
+
+  // pontos intermediários: nº do ponto, grau da curva e coordenadas
+  bends.forEach(bd => {
+    const lines = [];
+    const abs = [num(S.start.x) + pts[bd.i][0]/1000, num(S.start.y) + pts[bd.i][1]/1000, num(S.start.z) + pts[bd.i][2]/1000];
+    if (S.opts.ptNums) lines.push("P" + bd.i);
+    if (S.opts.bendLabels && bd.th > 1e-6) lines.push(fmt(bd.th/DEG,1) + "°");
+    if (S.opts.ptCoords) ["X","Y","Z"].forEach((ax,j) => lines.push(ax + fmtSigned(abs[j],3) + "M"));
+    else if (S.opts.bendZ) lines.push("Z" + fmtSigned(abs[2],3) + "M");
+    if (!lines.length) return;
+    const p = sc(pts[bd.i]);
+    const a = sc(pts[bd.i-1]), c = sc(pts[bd.i+1]);
+    const ua = norm([a[0]-p[0], a[1]-p[1], 0]), uc = norm([c[0]-p[0], c[1]-p[1], 0]);
+    const bis = [ua[0]+uc[0], ua[1]+uc[1], 0];
+    const nb = len3(bis) > 1e-6 ? norm([-bis[0], -bis[1], 0]) : [-uc[1], uc[0], 0];
+    const q = [p[0] + nb[0]*7, p[1] + nb[1]*6];
+    L(p[0], p[1], q[0], q[1], 0.13, 'marker-start="url(#dot)"');
+    const anchor = q[0] < p[0] ? "end" : "start", dx = anchor === "end" ? -0.6 : 0.6;
+    const y0 = nb[1] < 0 ? q[1] - (lines.length-1)*2.5 : q[1] + 1.6;
+    lines.forEach((t,j) => { const b = j === 0 && S.opts.ptNums; T(q[0] + dx, y0 + j*2.5, t, b ? 2.2 : 2, `text-anchor="${anchor}"` + (b ? ' font-weight="bold"' : '')); });
+  });
+
+  const endInfo = (which) => {
+    const idx = which === "ini" ? 0 : pts.length-1;
+    const nb = which === "ini" ? 1 : pts.length-2;
+    const E = S.ends[which], p = sc(pts[idx]), q = sc(pts[nb]);
+    let dir = norm([p[0]-q[0], p[1]-q[1], 0]); if (!isFinite(dir[0]) || (dir[0]===0 && dir[1]===0)) dir = [1,0,0];
+    const perp = away(p, [-dir[1], dir[0]]);
+    if (E.conn?.tipo && TYPES[E.conn.tipo]) P(`<g>${symbolSVG(E.conn.tipo, p, dir, perp, 1)}</g>`);
+    else L(p[0]-perp[0]*1.6, p[1]-perp[1]*1.6, p[0]+perp[0]*1.6, p[1]+perp[1]*1.6, 0.35);
+    const o = [p[0] + perp[0]*12 + dir[0]*4, p[1] + perp[1]*12 + dir[1]*4];
+    if (E.balao) {
+      L(p[0], p[1], o[0], o[1], 0.13, 'marker-start="url(#dot)"');
+      P(`<circle cx="${o[0].toFixed(2)}" cy="${o[1].toFixed(2)}" r="2" fill="#fff" stroke-width="0.2"/>`);
+      T(o[0], o[1]+0.8, E.balao, 2.2, 'text-anchor="middle"');
+    }
+    if (E.tag) {
+      const right = o[0] >= p[0];
+      const tw = E.tag.length * 1.25 + 2.5, ty = o[1] + 4.2;
+      const tx = right ? o[0] - 2 : o[0] - tw + 2;
+      if (E.balao) L(o[0], o[1]+2, o[0], ty-1.6, 0.13); else L(p[0], p[1], o[0], ty-1.6, 0.13);
+      P(`<rect x="${tx.toFixed(2)}" y="${(ty-3.2).toFixed(2)}" width="${tw.toFixed(2)}" height="3.4" rx="1.4" fill="#fff" stroke-width="0.2"/>`);
+      T(tx + tw/2, ty-0.6, E.tag, 2, 'text-anchor="middle"');
+    }
+    if (E.bra) {
+      const bx = p[0] - perp[0]*8 + dir[0]*3, by = p[1] - perp[1]*8 + dir[1]*3;
+      L(p[0], p[1], bx, by, 0.13);
+      P(`<polygon points="${[[bx-4,by],[bx-2.6,by-1.8],[bx+2.6,by-1.8],[bx+4,by],[bx+2.6,by+1.8],[bx-2.6,by+1.8]].map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="#fff" stroke-width="0.2"/>`);
+      T(bx, by+0.75, "BRA", 2, 'text-anchor="middle"');
+    }
+    if (E.coords || S.opts.ptNums) {
+      const abs = [num(S.start.x) + pts[idx][0]/1000, num(S.start.y) + pts[idx][1]/1000, num(S.start.z) + pts[idx][2]/1000];
+      const cx = p[0] + dir[0]*7 - perp[0]*3, cy = p[1] + dir[1]*7 - perp[1]*3 + 4;
+      const anchor = dir[0] >= 0 ? "start" : "end";
+      L(p[0], p[1], cx, cy - 2.6, 0.13);
+      let j0 = 0;
+      if (S.opts.ptNums) { T(cx, cy, "P" + idx, 2.2, `text-anchor="${anchor}" font-weight="bold"`); j0 = 1; }
+      if (E.coords) ["X","Y","Z"].forEach((ax,j) => T(cx, cy + (j+j0)*2.6, ax + fmtSigned(abs[j],3).replace(/^([+-])/, "$1 ") + "M", 2, `text-anchor="${anchor}"`));
+    }
+  };
+  endInfo("ini"); if (pts.length > 1) endInfo("fim");
+}
+
+function drawAxes(){
+  const o = [SHEET.leftX + 12, SHEET.botY - 10];
+  [["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]].forEach(([n,v]) => {
+    const q = iso(v); const e = [o[0] + q[0]*14, o[1] + q[1]*14];
+    L(o[0], o[1], e[0], e[1], 0.22, 'marker-end="url(#arrF)"');
+    T(e[0] + q[0]*2.6, e[1] + q[1]*2.6 + 1, n, 3, 'text-anchor="middle"');
+  });
+}
+
+let lastG = null, lastErrs = [];
+function render(){
+  const g = geometry(), errs = validate(g);
+  lastG = g; lastErrs = errs;
+  const errRows = new Set(); errs.filter(e => e.lvl === "err").forEach(e => e.rows.forEach(r => errRows.add(r)));
+  svgParts = [];
+  P(`<defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="2.4" markerHeight="2.4" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,2 L10,5 L0,8 z" fill="#000"/></marker>
+    <marker id="arrF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3" markerHeight="3" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#000"/></marker>
+    <marker id="dot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="1.2" markerHeight="1.2" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="5" fill="#000"/></marker>
+    <pattern id="hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(75)"><line x1="0" y1="0" x2="0" y2="1.4" stroke="#000" stroke-width="0.12"/></pattern>
+  </defs>`);
+  P(`<rect x="0" y="0" width="297" height="210" fill="#fff"/>`);
+  P(`<g fill="#000" stroke="#000" font-family="'Arial Narrow','Liberation Sans Narrow',Arial,sans-serif">`);
+  P(`<style>text{stroke:none}</style>`);
+  drawFrame(g.V);
+  if (S.header.obs) T((SHEET.leftX + SHEET.x1)/2, 38, S.header.obs, 2.8, 'text-anchor="middle"');
+  drawIso(g, errRows);
+  drawAxes();
+  P(`</g>`);
+  document.getElementById("sheet").innerHTML = svgParts.join("\n");
+  persist();
+  showValidation(g, errs);
+  if (activeTab === "t3d") build3D();
+}
+
+function showValidation(g, errs){
+  panel.querySelectorAll("input.err, input.warn, select.err, select.warn").forEach(el => el.classList.remove("err","warn"));
+  errs.forEach(e => e.rows.forEach(r => (e.fields.length ? e.fields : srcFields(r)).forEach(f => {
+    const el = panel.querySelector(`[data-s="${r}.${f}"]`);
+    if (el && !(e.lvl === "warn" && el.classList.contains("err"))) el.classList.add(e.lvl === "err" ? "err" : "warn");
+  })));
+  const box = document.getElementById("errBox");
+  if (box) {
+    if (!g.V.length && !errs.length) { box.className = "errbox"; box.innerHTML = ""; }
+    else if (errs.length) { box.className = "errbox show"; box.innerHTML = errs.map(e => `<div class="${e.lvl==="warn"?"w":""}">${e.lvl==="warn"?"⚠":"✖"} ${esc(e.msg)}</div>`).join(""); }
+    else { box.className = "errbox ok"; box.innerHTML = "✔ Sem conflitos"; }
+  }
+  const nb = document.getElementById("nerr");
+  if (nb) { const ne = errs.filter(e => e.lvl === "err").length; nb.textContent = ne; nb.style.display = ne ? "" : "none"; }
+  // mostra a forma equivalente de cada linha (sem mexer no campo que está sendo digitado)
+  const act = document.activeElement;
+  const put = (key, val) => { const el = panel.querySelector(`[data-s="${key}"]`); if (el && el !== act) el.value = val; };
+  const st = startMM();
+  ["x","y","z"].forEach((k,j) => put("P0." + k, isBlank(S.start[k]) ? "" : rnd(st[j],3)));
+  S.segs.forEach((s,i) => {
+    const inf = g.info[i] || { blank:true };
+    const row = panel.querySelector(`[data-row="${i}"]`); if (!row) return;
+    const first = g.rows.length ? i <= g.rows[0] : true;
+    const selTo = panel.querySelector(`[data-s="${i}.to"]`);
+    if (selTo) selTo.options[0].text = first ? "direção" : "para…";
+    const angEl = panel.querySelector(`[data-s="${i}.ang"]`);
+    if (angEl) { angEl.disabled = first; angEl.placeholder = first ? "—" : "90"; }
+    row.classList.toggle("srcpt", isPtSrc(s.src));
+    if (inf.blank) return;
+    if (isPtSrc(s.src)) {
+      put(i + ".len", rnd(inf.len, 2));
+      put(i + ".ang", inf.ang == null ? "" : rnd(inf.ang, 2));
+      const sel = panel.querySelector(`[data-s="${i}.to"]`);
+      if (sel && sel !== act) { sel.querySelector('option[value="livre"]').hidden = inf.to !== "livre"; sel.value = inf.to || ""; }
+    }
+    // colunas de ponto: absoluto ou relativo ao ponto anterior, conforme a opção escolhida
+    const shown = S.ptMode === "rel" ? "rel" : "pt";
+    if (s.src !== shown) {
+      const Q = (shown === "rel" ? inf.v : inf.P).map(n => rnd(n, 2));
+      put(i + ".x", Q[0]); put(i + ".y", Q[1]); put(i + ".z", Q[2]);
+    }
+  });
+  const el = document.getElementById("devInfo");
+  if (el) {
+    const eI = connE(S.ends.ini.conn), eF = connE(S.ends.fim.conn);
+    let txt = num(S.rD) > 0 ? `Desenvolvido: <b>${fmt(g.developed,1)} mm</b> (R ${fmt(num(S.rD)*num(S.od),1)})`
+                            : `Soma dos trechos: <b>${fmt(g.developed,1)} mm</b>`;
+    if (S.ends.ini.conn.tipo || S.ends.fim.conn.tipo) txt += `  •  Corte: <b>${fmt(g.developed + eI + eF,1)} mm</b> <span class="tip" data-tip="Comprimento desenvolvido ajustado pelas conexões das pontas: início ${fmtSigned(eI,1)} mm, fim ${fmtSigned(eF,1)} mm.">?</span>`;
+    el.innerHTML = txt;
+  }
+}
+
+/* ---------------- Editor ---------------- */
+const panel = document.getElementById("panel");
+function field(path, label, cls="", type="text", extra=""){
+  const v = path.split(".").reduce((o,k)=>o?.[k], S) ?? "";
+  if (type === "checkbox") return `<label class="chk ${cls}"><input type="checkbox" data-p="${path}" ${v?"checked":""}> ${label}</label>`;
+  if (type === "textarea") return `<label class="f ${cls}">${label}<textarea data-p="${path}" rows="2">${esc(v)}</textarea></label>`;
+  return `<label class="f ${cls}">${label}<input type="${type}" data-p="${path}" value="${esc(v)}" ${type==="number"?'step="any"':""} ${extra}></label>`;
+}
+function connSelect(which){
+  const c = S.ends[which].conn;
+  const cur = c.lib ? "lib:" + c.lib : (c.tipo ? "type:" + c.tipo : "");
+  let html = `<option value="">Ponta simples (sem conexão)</option><optgroup label="Tipos de conexão">`;
+  TYPE_IDS.forEach(id => html += `<option value="type:${id}" ${cur==="type:"+id?"selected":""}>${esc(TYPES[id].name)}</option>`);
+  html += `</optgroup>`;
+  if (LIB.items.length) {
+    html += `<optgroup label="Itens da biblioteca">`;
+    LIB.items.forEach(it => html += `<option value="lib:${it.id}" ${cur==="lib:"+it.id?"selected":""}>${esc((it.codigo ? it.codigo + " – " : "") + (it.desc || TYPES[it.tipo]?.name || ""))}</option>`);
+    html += `</optgroup>`;
+  }
+  return `<select data-conn="${which}">${html}</select>`;
+}
+const tip = t => `<span class="tip" data-tip="${esc(t)}">?</span>`;
+let ptab = "tr";
+function endBox(which, title){
+  const c = S.ends[which].conn, t = TYPES[c.tipo];
+  const params = t ? `<div class="row" style="margin-top:4px">${t.params.map(([k,lab]) => field(`ends.${which}.conn.p.${k}`, lab, "", "number")).join("")}</div>` : "";
+  const help = t ? tip(`Cota até: ${t.ref}\n${t.formula}`) : "";
+  return `<div class="endbox"><b>${title}</b>
+    <label class="f" style="margin-top:4px"><span>Conexão ${help}</span>${connSelect(which)}</label>${params}
+    <div class="row" style="margin-top:4px">${field(`ends.${which}.balao`,"Balão")}${field(`ends.${which}.tag`,"Identificação")}</div>
+    <div class="row" style="margin-top:4px">${field(`ends.${which}.bra`,"BRA","","checkbox")}${field(`ends.${which}.coords`,"Coordenadas","","checkbox")}</div></div>`;
+}
+const HELP_TR = "Monte o tubo de ponto a ponto (P0 = início).\nEm cada trecho preencha UMA das formas; a outra é calculada (cinza):\n• Comprimento + grau + para onde curvar. Ex.: 200 mm direção +Y; depois 500 mm, 90° para +X. Grau vazio = 90°.\n• Coordenadas do ponto final (mm): o ponto fica fixo.\nEixos: X baixo/direita, Y cima/direita, Z para cima.";
+function buildPanel(){
+  const toOpts = cur => `<option value="">para…</option>` + Object.keys(AX).map(k => `<option value="${k}" ${cur===k?"selected":""}>${AX_LABEL[k]}</option>`).join("") + `<option value="livre" ${cur==="livre"?"selected":""} ${cur==="livre"?"":"hidden"}>livre</option>`;
+  const inp = (key, val, cls, ph="") => `<td><input type="number" step="any" class="${cls}" data-s="${key}" value="${esc(val ?? "")}" placeholder="${ph}"></td>`;
+  const rel = S.ptMode === "rel";
+  const ptVal = (s,k) => rel ? (s.src === "rel" ? s["d"+k] : "") : (s.src === "pt" ? s[k] : "");
+  const segRows = S.segs.map((s,i) => `<tr data-row="${i}" class="${isPtSrc(s.src)?"srcpt":""}">
+      <td class="n">${i+1}</td>
+      ${inp(i+".len", s.src==="lg" ? s.len : "", "lg")}
+      ${inp(i+".ang", s.src==="lg" ? s.ang : "", "lg", "90")}
+      <td><select class="lg" data-s="${i}.to">${toOpts(s.src==="lg" ? s.to : "")}</select></td>
+      <td class="sep"></td>
+      ${inp(i+".x", ptVal(s,"x"), "pt", rel?"0":"")}${inp(i+".y", ptVal(s,"y"), "pt", rel?"0":"")}${inp(i+".z", ptVal(s,"z"), "pt", rel?"0":"")}
+      <td style="white-space:nowrap"><button class="x" data-ins="${i}" title="Inserir trecho antes">+</button><button class="x" data-del="segs" data-i="${i}" title="Remover trecho">×</button></td></tr>`).join("");
+  const bomRows = S.bom.map((b,i) => `<tr>
+    <td style="width:40px"><input data-p="bom.${i}.item" value="${esc(b.item)}"></td>
+    <td><input data-p="bom.${i}.desc" value="${esc(b.desc)}"></td>
+    <td style="width:44px"><input data-p="bom.${i}.nd" value="${esc(b.nd)}"></td>
+    <td style="width:110px"><input data-p="bom.${i}.ref" value="${esc(b.ref)}"></td>
+    <td style="width:70px"><input data-p="bom.${i}.len" value="${esc(b.len)}"></td>
+    <td><button class="x" data-del="bom" data-i="${i}" title="Remover">×</button></td></tr>`).join("");
+  const kv = k => `<tr><td>${esc(LABEL_NAMES[k])}</td><td>${inputOf("labels."+k)}</td><td>${k in S.header ? inputOf("header."+k) : ""}</td></tr>`;
+  const on = k => ptab === k ? "on" : "";
+  panel.innerHTML = `
+  <div class="ptabs">
+    <button data-ptab="tr" class="${on("tr")}">Traçado<span class="nerr" id="nerr" style="display:none"></span></button>
+    <button data-ptab="pt" class="${on("pt")}">Pontas</button>
+    <button data-ptab="fl" class="${on("fl")}">Folha</button>
+    <button data-ptab="ls" class="${on("ls")}">Lista${S.bom.length ? " (" + S.bom.length + ")" : ""}</button>
+  </div>
+  <div class="pb ${on("tr")}" data-pb="tr">
+    <table class="tr">
+      <thead>
+        <tr><th></th><th class="grp" colspan="3">Trecho ${tip(HELP_TR)}</th><th></th><th class="grp" colspan="3"><select id="ptMode" class="ptmode"><option value="abs" ${rel?"":"selected"}>Ponto final – absoluto</option><option value="rel" ${rel?"selected":""}>Ponto final – relativo</option></select> ${tip("Absoluto: coordenadas do ponto no fim do trecho (mm). O ponto fica fixo.\nRelativo: quanto o trecho anda em X, Y e Z a partir do ponto anterior, que vale (0,0,0). O trecho acompanha se os anteriores mudarem.\nDigitar aqui faz o comprimento e a curva serem calculados.")}</th><th></th></tr>
+        <tr><th></th><th>Comp. (mm)</th><th>Grau</th><th>Curvar para</th><th></th>${rel ? "<th>ΔX</th><th>ΔY</th><th>ΔZ</th>" : "<th>X</th><th>Y</th><th>Z</th>"}<th></th></tr>
+      </thead>
+      <tbody>
+        <tr class="p0"><td class="n"><b>P0</b></td><td colspan="3" style="font-size:11px;color:var(--muted)">ponto inicial${rel ? " (absoluto)" : ""}</td><td class="sep"></td>
+          <td><input type="number" step="any" data-s="P0.x" placeholder="0"></td><td><input type="number" step="any" data-s="P0.y" placeholder="0"></td><td><input type="number" step="any" data-s="P0.z" placeholder="0"></td><td></td></tr>
+        ${segRows}
+      </tbody>
+    </table>
+    <button class="rowbtn add" data-addseg>+ Trecho</button>
+    <div id="errBox" class="errbox"></div>
+    <div class="row">
+      ${field("od","Ø ext. (mm)","","number")}
+      <label class="f"><span>Raio (×D) ${tip("Opcional. Não aparece no desenho (unifilar). Serve para o comprimento desenvolvido e para avisar quando a reta é curta demais para curvar.")}</span>${inputOf("rD","number",'placeholder="—"')}</label>
+      <label class="f"><span>Reta mín. (mm) ${tip("Reta mínima exigida entre duas curvas (ex.: para a fixação da curvadeira). Opcional.")}</span>${inputOf("lmin","number",'placeholder="0"')}</label>
+    </div>
+    <div class="info" id="devInfo"></div>
+  </div>
+  <div class="pb ${on("pt")}" data-pb="pt">
+    ${endBox("ini","Início (P0)")}
+    ${endBox("fim","Fim (último ponto)")}
+  </div>
+  <div class="pb ${on("fl")}" data-pb="fl">
+    <div class="h">Exibição</div>
+    <div class="grid2">
+      ${field("opts.ptNums","Numerar pontos","","checkbox")}
+      ${field("opts.ptCoords","Coordenadas nas curvas (X, Y, Z)","","checkbox")}
+      <label class="chk"><input type="checkbox" id="endCoords" ${S.ends.ini.coords && S.ends.fim.coords ? "checked" : ""}> Coordenadas nas pontas</label>
+      ${field("opts.bendZ","Só cota Z nas curvas","","checkbox")}
+      ${field("opts.bendLabels","Grau nas curvas","","checkbox")}
+      ${field("opts.legDims","Cotas dos componentes","","checkbox")}
+      ${field("opts.hatch","Hachura nos desvios","","checkbox")}
+      ${field("header.bendAlert","Bending Alert","","checkbox")}
+    </div>
+    <div class="h">Cabeçalho e rodapé ${tip("Rótulo = texto fixo impresso na folha; Valor = conteúdo. Use | no rótulo para quebrar em duas linhas.")}</div>
+    <table class="kv"><tr><td></td><td style="font-size:11px">Rótulo</td><td style="font-size:11px">Valor</td></tr>
+      ${["item","issue","line","idno","wp","tp","cat","partName","partIssue","date","paint","insul","program","serial","serialIssue"].map(kv).join("")}
+      <tr><td>Observação</td><td colspan="2">${inputOf("header.obs")}</td></tr>
+    </table>
+    <details><summary style="font-size:12px">Rótulos das tabelas</summary>
+      <table class="kv">${["bomItem","bomDesc","bomNd","bomRef","bomLen","bendTitle","branch","branchVal","colX","colY","colZ","colR","bendAlert"].map(k => `<tr><td>${esc(LABEL_NAMES[k])}</td><td>${inputOf("labels."+k)}</td></tr>`).join("")}</table>
+      <button class="rowbtn add" data-resetlabels>Restaurar padrão</button>
+    </details>
+  </div>
+  <div class="pb ${on("ls")}" data-pb="ls">
+    ${S.bom.length ? `<table class="ed"><thead><tr><th>Item</th><th>Descrição</th><th>ND</th><th>Referência</th><th>Comp.</th><th></th></tr></thead><tbody>${bomRows}</tbody></table>` : `<div class="hint">Lista em branco.</div>`}
+    <button class="rowbtn add" data-addbom>+ Material</button>
+  </div>`;
+  render();
+}
+function inputOf(path, type="text", extra=""){
+  const v = path.split(".").reduce((o,k)=>o?.[k], S) ?? "";
+  return `<input type="${type}" data-p="${path}" value="${esc(v)}" ${type==="number"?'step="any"':""} ${extra}>`;
+}
+function setPath(path, val){
+  const ks = path.split("."); let o = S;
+  for (let i = 0; i < ks.length-1; i++) { if (o[ks[i]] == null) o[ks[i]] = {}; o = o[ks[i]]; }
+  o[ks[ks.length-1]] = val;
+}
+let tmr;
+/* troca a forma de definição de uma linha mantendo a geometria atual */
+function toLG(i){
+  const s = S.segs[i]; if (s.src === "lg") return;
+  const inf = lastG?.info?.[i];
+  if (!inf || inf.blank) { S.segs[i] = blankSeg(); return; }
+  const n = { src:"lg", len:rnd(inf.len,2), ang:inf.ang == null ? "" : rnd(inf.ang,2), to:inf.to || "" };
+  if (inf.to === "livre" && inf.u) n.u = inf.u.map(x => rnd(x,6));
+  S.segs[i] = n;
+}
+function toPT(i){
+  const s = S.segs[i]; if (s.src === "pt") return;
+  const inf = lastG?.info?.[i];
+  S.segs[i] = inf && !inf.blank ? { src:"pt", x:rnd(inf.P[0],3), y:rnd(inf.P[1],3), z:rnd(inf.P[2],3) } : { src:"pt", x:"", y:"", z:"" };
+}
+function toREL(i){
+  const s = S.segs[i]; if (s.src === "rel") return;
+  const inf = lastG?.info?.[i];
+  S.segs[i] = inf && !inf.blank ? { src:"rel", dx:rnd(inf.v[0],3), dy:rnd(inf.v[1],3), dz:rnd(inf.v[2],3) } : { src:"rel", dx:"", dy:"", dz:"" };
+}
+function segInput(el){
+  const [a, f] = el.dataset.s.split(".");
+  if (a === "P0") {
+    const old = startMM();
+    S.start[f] = isBlank(el.value) ? "" : num(el.value) / 1000;
+    const d = sub(startMM(), old);
+    S.segs.forEach(s => { if (s.src === "pt") ["x","y","z"].forEach((k,j) => { if (!isBlank(s[k])) s[k] = rnd(num(s[k]) + d[j], 3); }); });
+    return;
+  }
+  const i = +a;
+  if (["len","ang","to"].includes(f)) {
+    if (S.segs[i].src !== "lg") {
+      toLG(i);
+      ["len","ang"].forEach(k => { const x = panel.querySelector(`[data-s="${i}.${k}"]`); if (x && x !== el) x.value = S.segs[i][k]; });
+      const sel = panel.querySelector(`[data-s="${i}.to"]`); if (sel && sel !== el) sel.value = S.segs[i].to;
+    }
+    S.segs[i][f] = el.value;
+    if (f === "to" && el.value !== "livre") delete S.segs[i].u;
+  } else {
+    const rel = S.ptMode === "rel", want = rel ? "rel" : "pt";
+    if (S.segs[i].src !== want) {
+      rel ? toREL(i) : toPT(i);
+      ["x","y","z"].forEach(k => { const x = panel.querySelector(`[data-s="${i}.${k}"]`); if (x && x !== el) x.value = S.segs[i][rel ? "d"+k : k]; });
+    }
+    S.segs[i][rel ? "d"+f : f] = el.value;
+  }
+}
+panel.addEventListener("input", e => {
+  if (e.target.dataset.s) { if (e.target.tagName !== "SELECT") { segInput(e.target); clearTimeout(tmr); tmr = setTimeout(render, 150); } return; }
+  const p = e.target.dataset.p; if (!p) return;
+  setPath(p, e.target.type === "checkbox" ? e.target.checked : e.target.value);
+  if (/^ends\.(ini|fim)\.conn\.p\./.test(p)) { const w = p.split(".")[1]; S.ends[w].conn.lib = ""; }
+  clearTimeout(tmr); tmr = setTimeout(render, 120);
+});
+panel.addEventListener("change", e => {
+  if (e.target.type === "checkbox" && e.target.id !== "endCoords") return render();
+  if (e.target.id === "ptMode") { S.ptMode = e.target.value; buildPanel(); return; }
+  if (e.target.id === "endCoords") { S.ends.ini.coords = S.ends.fim.coords = e.target.checked; buildPanel(); return; }
+  if (e.target.dataset.s) { if (e.target.tagName === "SELECT") { segInput(e.target); render(); } return; }
+  const w = e.target.dataset.conn;
+  if (w) {
+    const v = e.target.value, c = S.ends[w].conn;
+    if (!v) Object.assign(c, { tipo:"", lib:"", p:{} });
+    else if (v.startsWith("type:")) Object.assign(c, { tipo:v.slice(5), lib:"", p:{} });
+    else { const it = LIB.items.find(x => x.id === v.slice(4)); if (it) Object.assign(c, { tipo:it.tipo, lib:it.id, p:clone(it.p || {}) }); }
+    if (c.tipo === "bra") S.ends[w].bra = true;
+    buildPanel();
+  }
+});
+panel.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ptab) {
+    ptab = b.dataset.ptab;
+    panel.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
+    panel.querySelectorAll("[data-pb]").forEach(x => x.classList.toggle("on", x.dataset.pb === ptab));
+    return;
+  }
+  if (b.dataset.del) { S[b.dataset.del].splice(+b.dataset.i, 1); if (b.dataset.del === "segs" && !S.segs.length) S.segs.push(blankSeg()); }
+  else if (b.dataset.ins !== undefined) S.segs.splice(+b.dataset.ins, 0, blankSeg());
+  else if ("addseg" in b.dataset) S.segs.push(blankSeg());
+  else if ("addbom" in b.dataset) S.bom.push({ item:"", desc:"", nd:"", ref:"", len:"" });
+  else if ("resetlabels" in b.dataset) S.labels = clone(LABELS);
+  else return;
+  buildPanel();
+  if ("addseg" in b.dataset) { const el = panel.querySelector(`[data-s="${S.segs.length-1}.len"]`); if (el) el.focus(); }
+});
+
+/* ---------------- Balões de ajuda ---------------- */
+const tipbox = document.getElementById("tipbox");
+document.addEventListener("mouseover", e => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tipbox.style.display = "none"; return; }
+  tipbox.textContent = t.dataset.tip; tipbox.style.display = "block";
+  const r = t.getBoundingClientRect(), w = tipbox.offsetWidth, h = tipbox.offsetHeight;
+  let x = Math.min(Math.max(8, r.left + r.width/2 - w/2), innerWidth - w - 8);
+  let y = r.bottom + 6; if (y + h > innerHeight - 8) y = r.top - h - 6;
+  tipbox.style.left = x + "px"; tipbox.style.top = y + "px";
+});
+document.addEventListener("click", e => { const t = e.target.closest(".tip"); if (t) { e.preventDefault(); } });
+
+/* ---------------- Aba Materiais ---------------- */
+const matwrap = document.getElementById("matwrap");
+function buildMat(){
+  const cats = [...new Set(TYPE_IDS.map(id => TYPES[id].cat))];
+  let html = `<div class="card"><h3>Biblioteca de conexões</h3>
+    <div class="hint">Cada tipo traz o símbolo usado no isométrico e o modelo de leitura: até onde vai a cota do desenho e como chegar ao comprimento de corte do tubo.
+      Cadastre os itens reais (código, descrição, medidas) em cada tipo; depois é só escolher o item na extremidade do tubo. A biblioteca fica salva neste aparelho e pode ser exportada.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+      <button class="rowbtn" id="libExp">Exportar biblioteca</button>
+      <label class="rowbtn" style="cursor:pointer">Importar biblioteca<input type="file" id="libImp" accept=".json" hidden></label>
+    </div></div>
+    <div class="matnav">${TYPE_IDS.map(id => `<a href="#mt-${id}">${esc(TYPES[id].name.split(" (")[0].split(" –")[0])}</a>`).join("")}</div>`;
+  cats.forEach(cat => TYPE_IDS.filter(id => TYPES[id].cat === cat).forEach(id => {
+    const t = TYPES[id];
+    const items = LIB.items.filter(it => it.tipo === id);
+    const rows = items.map(it => `<tr>
+      <td><input data-lib="${it.id}" data-k="codigo" value="${esc(it.codigo)}" placeholder="código"></td>
+      <td><input data-lib="${it.id}" data-k="desc" value="${esc(it.desc)}" placeholder="descrição"></td>
+      <td style="width:70px"><input type="number" step="any" data-lib="${it.id}" data-k="od" value="${esc(it.od)}" placeholder="Ø ext."></td>
+      ${t.params.map(([k]) => `<td style="width:70px"><input type="number" step="any" data-lib="${it.id}" data-k="p.${k}" value="${esc(it.p?.[k] ?? "")}" placeholder="${k}"></td>`).join("")}
+      <td style="white-space:nowrap"><button class="rowbtn" data-libbom="${it.id}" title="Adicionar à lista de materiais do isométrico">→ Lista</button><button class="rowbtn" data-libdel="${it.id}" title="Remover">×</button></td></tr>`).join("");
+    html += `<div class="card" id="mt-${id}">
+      <div class="cat">${esc(cat)}</div><h3>${esc(t.name)}</h3>
+      <div class="cardgrid">
+        <div>${figure(id)}
+          <div class="symrow">${symbolPreview(id)}<span>Símbolo no isométrico</span></div></div>
+        <div class="read"><b>Como ler</b><ul>${t.read.map(r => `<li>${r}</li>`).join("")}</ul>
+          <div>Referência da cota: <b>${esc(t.ref)}</b></div>
+          <div class="formula">${esc(t.formula)}</div>
+          <div class="hint" style="margin-top:8px">Parâmetros: ${t.params.map(([k,l]) => `<b>${k}</b> = ${esc(l)}`).join(" • ")}</div>
+        </div>
+      </div>
+      <div style="margin-top:10px"><b style="font-size:13px">Itens cadastrados</b>
+        ${items.length ? `<table class="ed" style="margin-top:4px"><thead><tr><th>Código</th><th>Descrição</th><th>Ø ext. (mm)</th>${t.params.map(([k]) => `<th>${k} (mm)</th>`).join("")}<th></th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="hint">Nenhum item cadastrado.</div>`}
+        <button class="rowbtn add" data-libadd="${id}">+ Novo item</button>
+      </div></div>`;
+  }));
+  matwrap.innerHTML = html;
+}
+matwrap.addEventListener("input", e => {
+  const id = e.target.dataset.lib; if (!id) return;
+  const it = LIB.items.find(x => x.id === id); if (!it) return;
+  const k = e.target.dataset.k;
+  if (k.startsWith("p.")) { it.p = it.p || {}; it.p[k.slice(2)] = e.target.value; } else it[k] = e.target.value;
+  ["ini","fim"].forEach(w => { const c = S.ends[w].conn; if (c.lib === id) { c.tipo = it.tipo; c.p = clone(it.p || {}); } });
+  persistLib(); persist();
+});
+matwrap.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.libadd) { LIB.items.push({ id:uid(), tipo:b.dataset.libadd, codigo:"", desc:"", od:"", p:{} }); }
+  else if (b.dataset.libdel) { if (!confirm("Remover este item da biblioteca?")) return; LIB.items = LIB.items.filter(x => x.id !== b.dataset.libdel); }
+  else if (b.dataset.libbom) {
+    const it = LIB.items.find(x => x.id === b.dataset.libbom); if (!it) return;
+    S.bom.push({ item:"", desc:it.desc || TYPES[it.tipo].name, nd:"", ref:it.codigo || "", len:"" });
+    persist(); alert("Item adicionado à lista de materiais do isométrico.");
+  }
+  else if (b.id === "libExp") {
+    download("biblioteca-conexoes.json", new Blob([JSON.stringify(LIB, null, 2)], { type:"application/json" })); return;
+  }
+  else return;
+  persistLib(); buildMat(); buildPanel();
+});
+matwrap.addEventListener("change", e => {
+  if (e.target.id !== "libImp") return;
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(txt => {
+    try {
+      const o = JSON.parse(txt); const items = Array.isArray(o.items) ? o.items : [];
+      const known = new Set(LIB.items.map(x => x.id));
+      items.forEach(it => { if (TYPES[it.tipo]) { if (!it.id || known.has(it.id)) it.id = uid(); LIB.items.push(it); } });
+      persistLib(); buildMat(); buildPanel();
+    } catch(err) { alert("Arquivo inválido."); }
+  });
+});
+
+/* ---------------- Aba 3D ---------------- */
+let V3 = null, v3Loading = null, v3Fitted = false;
+async function init3D(){
+  if (V3) return V3;
+  if (v3Loading) return v3Loading;
+  v3Loading = (async () => {
+    const THREE = await import("three");
+    const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+    const host = document.getElementById("v3d");
+    const renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    host.appendChild(renderer.domElement);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4f6f9);
+    const camera = new THREE.PerspectiveCamera(35, 1, 1, 1e6); camera.up.set(0,0,1);
+    const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.2));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1,-2,3); scene.add(dl);
+    const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-2,1,-1); scene.add(dl2);
+    const group = new THREE.Group(); scene.add(group);
+    const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix(); };
+    new ResizeObserver(resize).observe(host); resize();
+    const loop = () => { requestAnimationFrame(loop); if (activeTab !== "t3d") return; controls.update(); renderer.render(scene, camera); };
+    loop();
+    document.getElementById("v3dmsg").style.display = "none";
+    V3 = { THREE, renderer, scene, camera, controls, group, resize, bbox:null };
+    return V3;
+  })();
+  return v3Loading;
+}
+function labelSprite(THREE, text, size){
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.strokeStyle = "#1f3a5f"; g.lineWidth = 8;
+  g.beginPath(); g.arc(64,64,52,0,Math.PI*2); g.fill(); g.stroke();
+  g.fillStyle = "#1f3a5f"; g.font = "bold 64px system-ui,Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 64, 68);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(c), depthTest:false }));
+  sp.scale.set(size, size, 1); sp.renderOrder = 10;
+  return sp;
+}
+async function build3D(){
+  let v;
+  try { v = await init3D(); }
+  catch(err) { document.getElementById("v3dmsg").textContent = "Não foi possível carregar o 3D. Na primeira vez é preciso estar conectado à internet."; return; }
+  const { THREE, group } = v;
+  group.children.slice().forEach(o => { group.remove(o); o.traverse?.(x => { x.geometry?.dispose?.(); if (x.material) { x.material.map?.dispose?.(); x.material.dispose?.(); } }); });
+  const G = lastG || geometry();
+  if (!G.V.length) return;
+  const errRows = new Set(); lastErrs.filter(e => e.lvl === "err").forEach(e => e.rows.forEach(r => errRows.add(r)));
+  const od = Math.max(num(S.od), 0.5), rad = od/2;
+  const V3d = p => new THREE.Vector3(p[0], p[1], p[2]);
+  const matCu = new THREE.MeshStandardMaterial({ color:0xc07a45, metalness:0.55, roughness:0.38 });
+  const matErr = new THREE.MeshStandardMaterial({ color:0xe53935, metalness:0.2, roughness:0.5 });
+  const matFit = new THREE.MeshStandardMaterial({ color:0x9aa4b1, metalness:0.6, roughness:0.35 });
+  const { pts, bends, V } = G, n = V.length;
+  const tube = (curve, segs, m) => group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, segs, rad, 24, false), m));
+  V.forEach((vec,k) => {
+    if (len3(vec) < 1e-9) return;
+    const d = norm(vec);
+    const a = k > 0 ? add(pts[k], mul(d, bends[k-1].t)) : pts[k];
+    const b = k < n-1 ? sub(pts[k+1], mul(d, bends[k].t)) : pts[k+1];
+    const m = errRows.has(G.rows[k]) ? matErr : matCu;
+    if (len3(sub(b,a)) > 1e-6) tube(new THREE.LineCurve3(V3d(a), V3d(b)), 1, m);
+    const sp = labelSprite(THREE, String(G.rows[k]+1), od*1.6);
+    const mid = mul(add(pts[k], pts[k+1]), 0.5);
+    sp.position.copy(V3d(add(mid, [0,0,od*1.8]))); group.add(sp);
+  });
+  bends.forEach(bd => {
+    if (bd.t <= 0) return;
+    const P0 = pts[bd.i], pA = sub(P0, mul(bd.a, bd.t)), pB = add(P0, mul(bd.b, bd.t));
+    tube(new THREE.QuadraticBezierCurve3(V3d(pA), V3d(P0), V3d(pB)), 24, matCu);
+  });
+  // conexões nas pontas
+  ["ini","fim"].forEach(w => {
+    const c = S.ends[w].conn; if (!c.tipo) return;
+    const idx = w === "ini" ? 0 : n, nb = w === "ini" ? 1 : n-1;
+    const u = norm(sub(pts[idx], pts[nb]));
+    if (len3(u) < 1e-9) return;
+    const isFl = c.tipo.startsWith("fl");
+    const radius = isFl ? od*1.7 : od*0.85, length = isFl ? od*0.5 : od*1.6;
+    const center = isFl ? sub(pts[idx], mul(u, length/2)) : (c.tipo === "stb" || c.tipo === "grv" || c.tipo === "thU" ? pts[idx] : add(pts[idx], mul(u, (c.tipo==="crv"?1:-1)*length/2)));
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 32), matFit);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), V3d(u));
+    mesh.position.copy(V3d(center));
+    group.add(mesh);
+  });
+  // eixos e grade
+  const box = new THREE.Box3().setFromObject(group);
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const span = Math.max(size.x, size.y, size.z, od*4);
+  const axes = new THREE.AxesHelper(span*0.35); axes.position.copy(V3d(pts[0])); group.add(axes);
+  const grid = new THREE.GridHelper(span*2, 20, 0xb8c2cf, 0xdde3ea); grid.rotation.x = Math.PI/2; grid.position.set(ctr.x, ctr.y, box.min.z - od); group.add(grid);
+  v.bbox = { ctr, span };
+  if (!v3Fitted) { setView("iso"); v3Fitted = true; }
+}
+function setView(kind){
+  if (!V3 || !V3.bbox) return;
+  const dirs = { iso:[1,-1,1], top:[0.0001,-0.0001,1], front:[0,-1,0], side:[1,0,0] };
+  const d = norm(dirs[kind] || dirs.iso), { ctr, span } = V3.bbox;
+  const dist = span / Math.tan(17.5*DEG) * 0.75;
+  V3.camera.position.set(ctr.x + d[0]*dist, ctr.y + d[1]*dist, ctr.z + d[2]*dist);
+  V3.camera.near = dist/100; V3.camera.far = dist*100; V3.camera.updateProjectionMatrix();
+  V3.controls.target.copy(ctr); V3.controls.update();
+}
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+
+/* ---------------- Abas ---------------- */
+let activeTab = "tiso";
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  activeTab = b.dataset.tab;
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === activeTab));
+  if (activeTab === "t3d") { build3D().then(() => V3 && V3.resize()); }
+  if (activeTab === "tmat") buildMat();
+  if (activeTab === "tiso") buildPanel();
+  if (activeTab === "tspl") buildSpl();
+});
+
+/* ---------------- Zoom da folha ---------------- */
+const sheetEl = document.getElementById("sheet");
+const VB0 = [0, 0, 297, 210];
+let vb = VB0.slice();
+const applyVB = () => sheetEl.setAttribute("viewBox", vb.map(n => n.toFixed(3)).join(" "));
+function svgScale(){ const r = sheetEl.getBoundingClientRect(); const k = Math.min(r.width/vb[2], r.height/vb[3]); return { r, k, ox: r.left + (r.width - vb[2]*k)/2, oy: r.top + (r.height - vb[3]*k)/2 }; }
+function toSvg(cx, cy){ const { k, ox, oy } = svgScale(); return [vb[0] + (cx-ox)/k, vb[1] + (cy-oy)/k]; }
+function clampVB(){
+  if (vb[2] >= VB0[2]) { vb = VB0.slice(); return; }
+  vb[0] = Math.min(Math.max(vb[0], -vb[2]*0.5), VB0[2] - vb[2]*0.5);
+  vb[1] = Math.min(Math.max(vb[1], -vb[3]*0.5), VB0[3] - vb[3]*0.5);
+}
+function zoomAt(p, f){
+  const w = Math.min(VB0[2], Math.max(8, vb[2]*f)), k = w / vb[2];
+  vb = [p[0] - (p[0]-vb[0])*k, p[1] - (p[1]-vb[1])*k, w, vb[3]*k];
+  clampVB(); applyVB();
+}
+sheetEl.addEventListener("wheel", e => { e.preventDefault(); zoomAt(toSvg(e.clientX, e.clientY), Math.exp(e.deltaY * 0.0016)); }, { passive:false });
+const ptrs = new Map(); let pinch0 = null;
+sheetEl.addEventListener("pointerdown", e => { sheetEl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); sheetEl.classList.add("dragging"); pinch0 = null; });
+sheetEl.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 1) {
+    const { k } = svgScale();
+    vb[0] -= (e.clientX - prev[0]) / k; vb[1] -= (e.clientY - prev[1]) / k; clampVB(); applyVB();
+  } else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]), m = [(a[0]+b[0])/2, (a[1]+b[1])/2];
+    if (pinch0) zoomAt(toSvg(m[0], m[1]), pinch0 / d);
+    pinch0 = d;
+  }
+});
+const endPtr = e => { ptrs.delete(e.pointerId); pinch0 = null; if (!ptrs.size) sheetEl.classList.remove("dragging"); };
+sheetEl.addEventListener("pointerup", endPtr); sheetEl.addEventListener("pointercancel", endPtr);
+sheetEl.addEventListener("dblclick", () => { vb = VB0.slice(); applyVB(); });
+document.querySelector(".zoomctl").addEventListener("click", e => {
+  const z = e.target.closest("button")?.dataset.zoom; if (!z) return;
+  const c = [vb[0] + vb[2]/2, vb[1] + vb[3]/2];
+  if (z === "fit") { vb = VB0.slice(); applyVB(); } else zoomAt(c, z === "in" ? 0.7 : 1/0.7);
+});
+
+/* ---------------- Arquivos ---------------- */
+function toast(msg){ const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500); }
+function download(name, blob){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const baseName = () => {
+  const n = [S.header.item, S.header.issue].map(x => String(x || "").trim()).filter(Boolean).join("_");
+  return (n || "isometrico").replace(/[^\w.\-]+/g, "_");
+};
+function svgString(){
+  const s = sheetEl.cloneNode(true);
+  s.querySelector("#errOverlay")?.remove();
+  s.setAttribute("viewBox", VB0.join(" "));
+  s.setAttribute("width", "297mm"); s.setAttribute("height", "210mm");
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(s);
+}
+/* pasta de salvamento (Chrome/Edge no computador): pode ser uma pasta do Google Drive para computador */
+const canDir = "showDirectoryPicker" in window;
+const idb = {
+  open(){ return this.db ||= new Promise((res, rej) => { const r = indexedDB.open("isometrico", 2);
+    r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv"); if (!d.objectStoreNames.contains("spools")) d.createObjectStore("spools", { keyPath:"id" }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { this.db = null; rej(r.error); }; }); },
+  async get(k){ try { const d = await this.open(); return await new Promise(res => { const q = d.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch(e) { return undefined; } },
+  async set(k, v){ try { const d = await this.open(); await new Promise(res => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = res; }); } catch(e) {} }
+};
+let dirHandle = null;
+async function loadDir(){
+  if (!canDir) return;
+  document.getElementById("bPasta").hidden = false;
+  dirHandle = await idb.get("dir") || null;
+  document.getElementById("pastaNome").textContent = dirHandle ? dirHandle.name : "Pasta";
+  document.getElementById("bPasta").title = dirHandle ? `Salvando em: ${dirHandle.name} (clique para trocar)` : "Escolher a pasta onde os arquivos serão salvos";
+}
+async function dirReady(){
+  if (!dirHandle) return null;
+  try {
+    let p = await dirHandle.queryPermission({ mode:"readwrite" });
+    if (p !== "granted") p = await dirHandle.requestPermission({ mode:"readwrite" });
+    return p === "granted" ? dirHandle : null;
+  } catch(e) { return null; }
+}
+document.getElementById("bPasta").onclick = async () => {
+  try {
+    const h = await window.showDirectoryPicker({ id:"isometrico", mode:"readwrite", startIn: dirHandle || "documents" });
+    dirHandle = h; await idb.set("dir", h); await loadDir(); toast(`Arquivos serão salvos em: ${h.name}`);
+  } catch(e) { if (e.name !== "AbortError") toast("Não foi possível usar essa pasta."); }
+};
+async function saveBlob(name, blob, types){
+  try {
+    const dir = await dirReady();
+    if (dir) {
+      let exists = true; try { await dir.getFileHandle(name); } catch(e) { exists = false; }
+      if (exists && !confirm(`Já existe "${name}" em ${dir.name}. Substituir?`)) return;
+      const fh = await dir.getFileHandle(name, { create:true });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      toast(`Salvo em ${dir.name}/${name}`); return;
+    }
+    if (window.showSaveFilePicker) {
+      const fh = await window.showSaveFilePicker({ suggestedName:name, types });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      toast(`Salvo: ${fh.name}`); return;
+    }
+  } catch(e) { if (e.name === "AbortError") return; console.warn(e); }
+  download(name, blob);
+}
+const JSON_T = [{ description:"Isométrico (.json)", accept:{ "application/json":[".json"] } }];
+const PNG_T = [{ description:"Imagem PNG", accept:{ "image/png":[".png"] } }];
+document.getElementById("bPNG").onclick = () => {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = 3508; c.height = 2480;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => saveBlob(baseName()+".png", b, PNG_T), "image/png");
+  };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgString());
+};
+let titleBak = document.title, vbBak = null;
+window.addEventListener("beforeprint", () => { titleBak = document.title; document.title = baseName(); vbBak = vb.slice(); vb = VB0.slice(); applyVB(); });
+window.addEventListener("afterprint", () => { document.title = titleBak; if (vbBak) { vb = vbBak; applyVB(); } });
+document.getElementById("bPDF").onclick = () => {
+  if (activeTab !== "tiso") document.querySelector('.tabs button[data-tab="tiso"]').click();
+  setTimeout(() => window.print(), 50);
+};
+document.getElementById("bSalvar").onclick = () => saveBlob(baseName()+".json", new Blob([JSON.stringify(S, null, 2)], { type:"application/json" }), JSON_T);
+function openText(txt){ try { S = normalize(JSON.parse(txt)); v3Fitted = false; vb = VB0.slice(); applyVB(); buildPanel(); } catch(err) { alert("Arquivo inválido."); } }
+document.getElementById("bAbrir").onclick = async () => {
+  if (window.showOpenFilePicker) {
+    try {
+      const opts = { types:JSON_T, multiple:false }; if (dirHandle) opts.startIn = dirHandle;
+      const [fh] = await window.showOpenFilePicker(opts);
+      openText(await (await fh.getFile()).text()); return;
+    } catch(e) { if (e.name === "AbortError") return; }
+  }
+  document.getElementById("fAbrir").click();
+};
+document.getElementById("fAbrir").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(openText);
+  e.target.value = "";
+};
+document.getElementById("bLimpar").onclick = () => {
+  if (!confirm("Apagar todas as informações deste isométrico (traçado, cabeçalho, pontas e lista)?\nSalve antes, se precisar. A biblioteca de materiais não é apagada.")) return;
+  S = normalize(clone(VAZIO)); v3Fitted = false; vb = VB0.slice(); applyVB(); buildPanel(); toast("Isométrico limpo.");
+};
+document.getElementById("bExemplo").onclick = () => { if (confirm("Carregar o exemplo? O atual será substituído.")) { S = normalize(clone(EXEMPLO)); v3Fitted = false; vb = VB0.slice(); applyVB(); buildPanel(); } };
+/* ---------------- Spools: lista importada ----------------
+   Um arquivo de spools (formato "isometrico-spools", gerado pelo Visualizador PVS) traz vários isométricos
+   de uma vez. Cada spool fica guardado neste aparelho (IndexedDB) com o original importado e a versão
+   editada aqui. Abrir um spool o leva para a aba Isométrico; o que for mudado lá é gravado de volta na lista. */
+const SPL_FMT = "isometrico-spools";
+const spdb = {
+  async tx(mode, fn){ const d = await idb.open(); return new Promise((res, rej) => { const t = d.transaction("spools", mode); const out = fn(t.objectStore("spools")); t.oncomplete = () => res(out?.result ?? out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); },
+  all(){ return this.tx("readonly", st => st.getAll()); },
+  put(recs){ return this.tx("readwrite", st => { recs.forEach(r => st.put(r)); }); },
+  del(ids){ return this.tx("readwrite", st => { ids.forEach(id => st.delete(id)); }); }
+};
+let SPL = [], splById = new Map(), splReady = false, splSel = new Set(), splSort = { k:"id", d:1 };
+const jsonOf = o => JSON.stringify(o);
+/* erros, avisos e comprimento desenvolvido de um isométrico, sem mexer no que está aberto */
+function checkDoc(doc){
+  const keep = S;
+  try { S = doc; const g = geometry(), e = validate(g); return { nErr:e.filter(x => x.lvl === "err").length, nWarn:e.filter(x => x.lvl !== "err").length, comp:g.developed, nSeg:g.V.length }; }
+  catch(e) { return { nErr:1, nWarn:0, comp:0, nSeg:0 }; }
+  finally { S = keep; }
+}
+const cleanId = s => String(s ?? "").trim();
+/* um item do arquivo de spools (ou um isométrico solto) -> registro da lista */
+function splRecord(it, fallbackId, modelo){
+  const raw = it && it.iso ? it.iso : it;
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.segs)) return null;
+  const iso = normalize(clone(raw));
+  const id = cleanId(it.id) || cleanId(iso.origem?.spool) || [iso.header.item, iso.header.issue].map(cleanId).filter(Boolean).join("_") || cleanId(fallbackId);
+  if (!id) return null;
+  iso.origem = Object.assign({}, iso.origem || {}, { spool:id });
+  const now = new Date().toISOString();
+  return Object.assign({
+    id, nome:cleanId(it.nome) || id, linha:cleanId(it.linha ?? iso.header.line), bigrama:cleanId(it.bigrama), secao:cleanId(it.secao),
+    modelo:cleanId(it.modelo || modelo), pvs:it.pvs || null, props:it.props || null, avisos:Array.isArray(it.avisos) ? it.avisos : [],
+    importado:now, editado:false, iso, orig:clone(iso)
+  }, checkDoc(iso));
+}
+/* lê o conteúdo de um ou mais arquivos: arquivo de spools, lista de isométricos ou um isométrico */
+function splParse(obj, fileName){
+  const base = String(fileName || "").replace(/\.json$/i, "");
+  if (obj && obj.formato === SPL_FMT) {
+    if (!Array.isArray(obj.spools)) throw new Error("arquivo de spools sem a lista \"spools\"");
+    if (obj.versao > 1) toast("Arquivo de spools de uma versão mais nova: alguns dados podem não aparecer.");
+    const modelo = obj.origem?.modelo;
+    return obj.spools.map((it, i) => splRecord(it, `${base}-${i+1}`, modelo));
+  }
+  if (Array.isArray(obj)) return obj.map((it, i) => splRecord(it, `${base}-${i+1}`));
+  return [splRecord(obj, base)];
+}
+async function splImport(list){ // list: [{ name, obj }]
+  const recs = [], bad = [];
+  for (const { name, obj } of list) {
+    try { splParse(obj, name).forEach(r => r ? recs.push(r) : bad.push(name)); }
+    catch(e) { bad.push(name); }
+  }
+  if (!recs.length) { alert(bad.length ? "Nenhum spool encontrado no arquivo." : "Nada para importar."); return 0; }
+  await splLoad();
+  const uniq = new Map(); recs.forEach(r => uniq.set(r.id, r));
+  const edited = [...uniq.values()].filter(r => splById.get(r.id)?.editado);
+  let keepEdited = false;
+  if (edited.length) keepEdited = !confirm(`${edited.length} spool(s) importado(s) já estão na lista e foram editados aqui (ex.: ${edited.slice(0,3).map(r => r.id).join(", ")}).\n\nOK: substituir pelas versões importadas.\nCancelar: manter as edições (só o original é atualizado).`);
+  const out = [...uniq.values()].map(r => {
+    const old = splById.get(r.id);
+    if (old && old.editado && keepEdited) return Object.assign({}, r, { iso:old.iso, editado:old.editado }, checkDoc(old.iso));
+    return r;
+  });
+  try { await spdb.put(out); } catch(e) { alert("Não foi possível guardar os spools neste aparelho: " + (e?.message || e)); return 0; }
+  await splLoad(true);
+  const novos = out.length;
+  toast(`${novos} spool(s) importado(s)${bad.length ? ` · ${bad.length} item(ns) não reconhecido(s)` : ""}.`);
+  if (activeTab === "tspl") buildSpl();
+  return novos;
+}
+async function splLoad(force){
+  if (splReady && !force) return;
+  try { SPL = await spdb.all(); } catch(e) { SPL = []; }
+  splById = new Map(SPL.map(r => [r.id, r]));
+  splReady = true;
+  document.getElementById("nspl").textContent = SPL.length ? `(${SPL.length})` : "";
+  splLinkBar();
+}
+/* o isométrico aberto é um spool da lista: as mudanças voltam para ela */
+const curSpool = () => { const id = S?.origem?.spool; return id && splById.get(id) || null; };
+let splSaveT = 0;
+function spoolTouch(){
+  splLinkBar();
+  const r = curSpool(); if (!r) return;
+  clearTimeout(splSaveT);
+  splSaveT = setTimeout(() => {
+    const r = curSpool(); if (!r) return;
+    const now = jsonOf(S); if (now === jsonOf(r.iso)) return;
+    r.iso = clone(S); r.editado = now === jsonOf(r.orig) ? false : new Date().toISOString();
+    Object.assign(r, checkDoc(r.iso));
+    spdb.put([r]).catch(e => toast("Não foi possível gravar o spool na lista: " + (e?.message || e)));
+    splLinkBar();
+  }, 400);
+}
+function splLinkBar(){
+  const el = document.getElementById("spLink"), r = curSpool();
+  el.hidden = !r; if (!r) return;
+  el.innerHTML = `Spool <b>${esc(r.id)}</b> · ${r.editado ? "editado (salvo na lista)" : "como importado"}${window.parent !== window && r.pvs ? `<button data-splshow>ver no modelo</button>` : ""}<button data-spllist>lista</button>`;
+  el.title = `Este isométrico é o spool ${r.id} da aba Spools: o que for mudado aqui fica gravado na lista.`;
+}
+document.getElementById("spLink").addEventListener("click", e => {
+  if (e.target.closest("[data-spllist]")) document.querySelector('.tabs button[data-tab="tspl"]').click();
+  if (e.target.closest("[data-splshow]")) splShow(curSpool());
+});
+function splShow(r){ if (r && window.parent !== window) window.parent.postMessage({ type:"isometrico:mostrar", id:r.id, pvs:r.pvs }, "/"); }
+function splOpen(id){
+  const r = splById.get(id); if (!r) return;
+  const cur = S?.origem?.spool;
+  const blank = jsonOf(normalize(clone(VAZIO))) === jsonOf(S) || jsonOf(normalize(clone(EXEMPLO))) === jsonOf(S);
+  if (!cur && !blank && !confirm(`Abrir o spool ${id}? O isométrico atual (que não é da lista) será substituído.\nSalve antes, se precisar.`)) return;
+  S = normalize(clone(r.iso)); v3Fitted = false; vb = VB0.slice(); applyVB();
+  document.querySelector('.tabs button[data-tab="tiso"]').click();
+}
+/* ---- tela da lista ---- */
+const SPL_COLS = [
+  { k:"id", t:"Spool" }, { k:"linha", t:"Linha" }, { k:"bigrama", t:"Sistema" }, { k:"secao", t:"Seção" },
+  { k:"od", t:"Ø ext. (mm)", n:true, v:r => num(r.iso.od) }, { k:"nSeg", t:"Trechos", n:true }, { k:"comp", t:"Comp. desenv. (mm)", n:true },
+  { k:"sit", t:"Situação", v:r => r.nErr ? 0 : r.nWarn ? 1 : 2 }, { k:"modelo", t:"Modelo" }
+];
+function splFiltered(){
+  const q = document.getElementById("splQ").value.trim().toLowerCase(), bg = document.getElementById("splBg").value,
+        sec = document.getElementById("splSec").value, sit = document.getElementById("splSit").value;
+  const words = q.split(/\s+/).filter(Boolean);
+  const col = SPL_COLS.find(c => c.k === splSort.k) || SPL_COLS[0];
+  const val = r => col.v ? col.v(r) : r[col.k];
+  return SPL.filter(r => {
+    if (bg && r.bigrama !== bg) return false;
+    if (sec && r.secao !== sec) return false;
+    if (sit === "err" && !r.nErr) return false;
+    if (sit === "warn" && (r.nErr || !r.nWarn)) return false;
+    if (sit === "ok" && r.nErr) return false;
+    if (sit === "ed" && !r.editado) return false;
+    if (sit === "orig" && r.editado) return false;
+    if (words.length) { const hay = [r.id, r.nome, r.linha, r.bigrama, r.secao, r.modelo, r.iso.header.partName].join(" ").toLowerCase(); if (!words.every(w => hay.includes(w))) return false; }
+    return true;
+  }).sort((a, b) => { const x = val(a), y = val(b); return (typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), "pt-BR", { numeric:true })) * splSort.d; });
+}
+function splOptions(id, key, all){
+  const el = document.getElementById(id), v = el.value;
+  const vals = [...new Set(SPL.map(r => r[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric:true }));
+  el.innerHTML = `<option value="">${all}</option>` + vals.map(x => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
+  el.hidden = !vals.length;
+}
+async function buildSpl(){
+  await splLoad();
+  splOptions("splBg", "bigrama", "Todos os sistemas"); splOptions("splSec", "secao", "Todas as seções");
+  for (const id of [...splSel]) if (!splById.has(id)) splSel.delete(id);
+  const rows = splFiltered(), cur = S?.origem?.spool;
+  document.getElementById("splCount").textContent = SPL.length ? (rows.length === SPL.length ? `${SPL.length} spools` : `${rows.length} de ${SPL.length} spools`) + (splSel.size ? ` · ${splSel.size} marcado(s)` : "") : "";
+  ["splExp","splDel","splOrig"].forEach(b => document.getElementById(b).disabled = !SPL.length);
+  const box = document.getElementById("splTable");
+  if (!SPL.length) { box.innerHTML = `<div class="splempty">Nenhum spool ainda.<br>Use <b>Importar…</b> com o arquivo de spools gerado pelo Visualizador PVS (<i>Exportar spools</i>) ou com isométricos salvos (.json).</div>`; return; }
+  const arrow = k => splSort.k === k ? (splSort.d > 0 ? " ▲" : " ▼") : "";
+  const allOn = rows.length && rows.every(r => splSel.has(r.id));
+  box.innerHTML = `<table class="spl"><thead><tr><th class="nos"><input type="checkbox" data-splall ${allOn ? "checked" : ""} title="Marcar todos os que aparecem"></th>${SPL_COLS.map(c => `<th data-sort="${c.k}">${c.t}${arrow(c.k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => {
+    const sit = (r.nErr ? `<span class="badge err">${r.nErr} erro${r.nErr > 1 ? "s" : ""}</span>` : r.nWarn ? `<span class="badge warn">${r.nWarn} aviso${r.nWarn > 1 ? "s" : ""}</span>` : `<span class="badge ok">ok</span>`)
+      + (r.editado ? `<span class="badge ed" title="Editado em ${esc(new Date(r.editado).toLocaleString("pt-BR"))}">editado</span>` : "")
+      + (r.avisos?.length ? `<span class="badge warn" title="${esc(r.avisos.join("\n"))}">${r.avisos.length} obs.</span>` : "");
+    return `<tr data-spl="${esc(r.id)}" class="${r.id === cur ? "cur" : ""}" title="Abrir no Isométrico"><td><input type="checkbox" data-splchk ${splSel.has(r.id) ? "checked" : ""}></td><td><b>${esc(r.id)}</b>${r.nome && r.nome !== r.id ? ` <span class="splcount">${esc(r.nome)}</span>` : ""}</td><td>${esc(r.linha)}</td><td>${esc(r.bigrama)}</td><td>${esc(r.secao)}</td><td class="n">${fmt(num(r.iso.od),1)}</td><td class="n">${r.nSeg}</td><td class="n">${fmt(r.comp,0)}</td><td>${sit}</td><td>${esc(r.modelo)}</td></tr>`;
+  }).join("")}</tbody></table>`;
+}
+document.getElementById("splTable").addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]");
+  if (th) { const k = th.dataset.sort; splSort = { k, d: splSort.k === k ? -splSort.d : 1 }; buildSpl(); return; }
+  if (e.target.matches("[data-splall]")) { splFiltered().forEach(r => e.target.checked ? splSel.add(r.id) : splSel.delete(r.id)); buildSpl(); return; }
+  const tr = e.target.closest("tr[data-spl]"); if (!tr) return;
+  if (e.target.matches("[data-splchk]")) { e.target.checked ? splSel.add(tr.dataset.spl) : splSel.delete(tr.dataset.spl); buildSpl(); return; }
+  if (e.target.closest("td:first-child")) return;
+  splOpen(tr.dataset.spl);
+});
+["splQ","splBg","splSec","splSit"].forEach(id => document.getElementById(id).addEventListener("input", buildSpl));
+document.getElementById("splImp").onclick = () => document.getElementById("splFile").click();
+document.getElementById("splFile").onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ""; if (!files.length) return;
+  const list = [];
+  for (const f of files) { try { list.push({ name:f.name, obj:JSON.parse(await f.text()) }); } catch(err) { alert(`"${f.name}" não é um arquivo .json válido.`); } }
+  if (list.length) splImport(list);
+};
+const splMarked = () => { const ids = [...splSel].filter(id => splById.has(id)); if (!ids.length) alert("Marque os spools na primeira coluna."); return ids; };
+document.getElementById("splDel").onclick = async () => {
+  const ids = splMarked(); if (!ids.length) return;
+  if (!confirm(`Remover ${ids.length} spool(s) da lista? As edições feitas neles serão perdidas.`)) return;
+  await spdb.del(ids); ids.forEach(id => splSel.delete(id));
+  await splLoad(true); buildSpl();
+};
+document.getElementById("splOrig").onclick = async () => {
+  const ids = splMarked().filter(id => splById.get(id).editado); if (!ids.length) { if (splSel.size) alert("Nenhum dos spools marcados foi editado."); return; }
+  if (!confirm(`Desfazer as edições de ${ids.length} spool(s), voltando ao que foi importado?`)) return;
+  const recs = ids.map(id => { const r = splById.get(id); r.iso = clone(r.orig); r.editado = false; return Object.assign(r, checkDoc(r.iso)); });
+  await spdb.put(recs);
+  if (ids.includes(S?.origem?.spool)) { S = normalize(clone(splById.get(S.origem.spool).iso)); v3Fitted = false; render(); }
+  buildSpl();
+};
+document.getElementById("splExp").onclick = () => {
+  const rows = splFiltered(); if (!rows.length) return;
+  const pack = { formato:SPL_FMT, versao:1, origem:{ programa:"Isométrico", gerado:new Date().toISOString() },
+    spools: rows.map(r => ({ id:r.id, nome:r.nome, linha:r.linha, bigrama:r.bigrama, secao:r.secao, modelo:r.modelo, pvs:r.pvs, props:r.props, avisos:r.avisos, iso:r.iso })) };
+  saveBlob(`spools-${new Date().toISOString().slice(0,10)}.json`, new Blob([JSON.stringify(pack, null, 1)], { type:"application/json" }), JSON_T);
+};
+/* dentro do Visualizador PVS (mesmo site): ele manda os spools gerados e pede para abrir um */
+window.addEventListener("message", async e => {
+  if (e.origin !== location.origin || e.source !== window.parent || window.parent === window) return;
+  const m = e.data || {};
+  if (m.type === "isometrico:importar" && m.pacote) {
+    const n = await splImport([{ name:m.nome || "spools", obj:m.pacote }]);
+    if (n && !m.abrir) document.querySelector('.tabs button[data-tab="tspl"]').click();
+    if (m.abrir) { await splLoad(true); splOpen(m.abrir); }
+  }
+  if (m.type === "isometrico:abrir" && m.id) { await splLoad(); splOpen(m.id); }
+});
+splLoad().then(() => { if (window.parent !== window) window.parent.postMessage({ type:"isometrico:pronto" }, "/"); });
+
+loadDir();
+
+buildPanel();
+</script>
+</body>
+</html>

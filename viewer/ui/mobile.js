@@ -108,6 +108,7 @@ export function initMobile(app) {
     goto: () => press("#gotoBtn"),
     route: () => press("#routeBtn"),
     draw: () => press("#drawBtn"),
+    iso: () => press("#isoBtn"),
     walk: () => { for (const p of panels) if (!p.hidden) p.querySelector("[data-close]")?.click(); app.setWalk(true, true); },
     layers: () => press("#layerBtn"),
     bigramas: () => press("#bgBtn"),

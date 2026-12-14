@@ -201,6 +201,18 @@ da árvore, num resultado da Busca ou numa peça no 3D: **Incluir em “…”**
 clique nela, o ✎ ou o botão direito → Renomear (o nome vira um campo: Enter ou clicar fora salva, Esc cancela). O
 botão direito na aba também duplica e fecha; × (ou o botão do meio) fecha. As abas ficam salvas no navegador, por modelo.
 
+### Isométrico (tubulação)
+
+O botão **Isométrico** (no celular, em Ferramentas) abre, em tela cheia sobre o modelo, o sistema de isométricos de
+tubulação de [vladimirgianotti/isometrico](https://github.com/vladimirgianotti/isometrico) (pelo fork
+[BrunoAlmeida87/isometrico](https://github.com/BrunoAlmeida87/isometrico)): desenho isométrico cotado em folha A4,
+3D do tubo, biblioteca de conexões e a aba **Spools**, com a lista de spools importados (guardada no aparelho; abrir
+um spool o leva ao isométrico, e as edições voltam para a lista). **Modelo 3D** volta ao modelo; **ver no modelo**,
+num spool que veio do visualizador, seleciona e enquadra as peças dele. Funciona sem internet e no `.exe`.
+
+A cópia fica em `viewer/isometrico/` e é atualizada a partir do fork com
+`python tools/sync_isometrico.py ../isometrico` (o three.js passa a vir de `viewer/vendor/`).
+
 ### Animação de montagem (tecla V)
 Um roteiro de **etapas**; em cada etapa um conjunto de peças chega ao lugar (desliza de uma direção, de fora
 espalhadas ou da câmera; surge por transparência; ou aparece) e a câmera acompanha (enquadra a etapa, enquadra e gira,
