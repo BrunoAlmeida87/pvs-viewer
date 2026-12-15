@@ -35,6 +35,7 @@ export function initInfo(app) {
     const img = el("img", { alt: "", hidden: true });
     info.append(...head, el("div.title", { text: t.names[n] }), el("div.path", { text: app.path(n) }), img, table);
     loadThumb(n, img);
+    app.emit("info", { node: n, box: info }); // outros módulos acrescentam ações (ex.: Ver isométrico do spool)
   }
 
   async function loadThumb(n, img) {

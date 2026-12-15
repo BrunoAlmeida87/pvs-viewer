@@ -109,7 +109,7 @@ export function initMobile(app) {
     route: () => press("#routeBtn"),
     draw: () => press("#drawBtn"),
     iso: () => press("#isoBtn"),
-    spools: () => app.exportSpools?.(),
+    spools: () => app.viewSpools?.(),
     walk: () => { for (const p of panels) if (!p.hidden) p.querySelector("[data-close]")?.click(); app.setWalk(true, true); },
     layers: () => press("#layerBtn"),
     bigramas: () => press("#bgBtn"),
@@ -181,6 +181,7 @@ export function initMobile(app) {
     const nodes = [...app.selNodes];
     if (act === "zoom") app.frameNodes(nodes);
     else if (act === "isolate") app.isolate(nodes);
+    else if (act === "iso") app.viewSpools?.(nodes);
     else if (act === "hide") { app.setVisible(nodes, false); app.clearSelection(); }
     else if (act === "more") { const r = card.getBoundingClientRect(); app.openContextMenu({ clientX: r.right - 8, clientY: r.top - 8, preventDefault() {} }, app.focus); }
   });

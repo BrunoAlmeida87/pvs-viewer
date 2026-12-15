@@ -213,9 +213,14 @@ num spool que veio do visualizador, seleciona e enquadra as peças dele. Funcion
 A cópia fica em `viewer/isometrico/` e é atualizada a partir do fork com
 `python tools/sync_isometrico.py ../isometrico` (o three.js passa a vir de `viewer/vendor/`).
 
+**Ver isométrico** (na hora, sem salvar arquivo): selecione um spool (ou uma linha, um pacote) e use *Ver isométrico
+do spool* nas propriedades da peça, no botão direito ou, no celular, o botão de curva no cartão da seleção (ou
+*Spools* em Ferramentas). O isométrico é calculado pela malha do próprio modelo aberto e abre na aba Isométrico —
+nada fica no repositório nem precisa ser baixado antes, e funciona com qualquer modelo que tenha spools. Com mais de
+300 spools ele pergunta antes (pode levar minutos; prefira uma linha ou um pacote).
+
 **Exportar spools**: no botão direito (*Exportar spool…* num spool, *Exportar N spools…* numa linha, pacote ou seção),
-em **Spools do modelo** na aba Isométrico, em *Exportar spools (isométrico)* na aba Minha estrutura e, no celular, em
-*Spools* (Ferramentas). Pega os spools da seleção (sem seleção, os visíveis), gera o isométrico de cada um, salva o
+em **Spools do modelo** na aba Isométrico e em *Exportar spools (isométrico)* na aba Minha estrutura. Pega os spools da seleção (sem seleção, os visíveis), gera o isométrico de cada um, salva o
 `.json` (pacote `isometrico-spools`), importa na lista de Spools (um spool só abre direto no isométrico) e desenha a
 linha de centro sobre o modelo para conferir: vermelho = linha, verde = ponta inicial, azul = ponta final, laranja =
 spool com alerta (o botão direito tem *Ocultar linhas de centro dos spools*).
