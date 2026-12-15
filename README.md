@@ -226,18 +226,22 @@ As propriedades só têm `libelle` e `part_objectid`; o resto sai da malha da pe
 - **linha de centro**: as bordas circulares do tubo (arestas do CAD) são as estações; retas ligam bordas alinhadas e
   cada curva vira o ponto de cruzamento dos eixos dos trechos vizinhos (polilinha de cantos vivos). Quando o `.ol` traz
   a linha de centro do CAD como arestas (o caso comum), ela diz quem é vizinho de quem, mesmo faltando bordas;
-- **Ø externo** (o tubo é maciço no modelo: a espessura não sai da geometria), **rD** = raio de curvatura ÷ Ø
-  (mediana das curvas), **comprimento desenvolvido** (vai para a lista de materiais: `TUBO OD14`, em metros);
+- **Ø externo** (o tubo é maciço no modelo: a espessura não sai da geometria), **raio de cada curva** (`r`, em mm, no
+  trecho que começa na curva; o isométrico usa esse raio no desenvolvido, na tabela *Bending data*, na checagem de
+  reta curta e no 3D), **rD** = raio geral ÷ Ø (mediana das curvas, para as curvas sem raio medido) e **comprimento
+  desenvolvido** (vai para a lista de materiais: `TUBO OD14`, em metros);
 - **pontas** = centro exato da borda circular da ponta do tubo. A conexão da ponta é estimada pelo que há em volta
   (porca sextavada → brasagem; flange com o tubo entrando → sobreposto; senão de pescoço) e sempre gera um aviso
   "confira"; a face externa, a direção e as medidas da conexão ficam em `iso.origem.pontas`;
-- **avisos** (para conferir): ramais/tês (só a linha principal entra no isométrico), curvas de raios diferentes,
+- **avisos** (para conferir): ramais/tês (só a linha principal entra no isométrico),
   linha de centro que não cobre a caixa envolvente da peça, reduções e outras peças separadas na mesma linha.
 - Cabeçalho: `item` = código sem `SMB-`, `line` = a linha (`LPR-…`), `idno` = a linha sem `LPR-`. Coordenadas do
   modelo: `start` em metros, `segs` com os pontos absolutos em mm (formato v4 do isométrico).
 
-No SBR inteiro (9.925 spools), 96% saem sem alerta de geometria; os ~4% restantes pedem conferência (ramais reais,
-peças além do tubo, curvas de raios diferentes).
+No SBR inteiro (9.925 spools), 96% saem sem alerta; os ~4% restantes (386) pedem conferência (ramais reais, peças
+além do tubo, linha de centro que não cobre a caixa envolvente). O desenvolvido calculado pelo isométrico bate com o
+do modelo em 1 mm ou menos em 98,8% dos spools; passa de 20 mm em 7, que têm curvas sem raio medido (o raio geral entra
+no lugar).
 
 O mesmo em linha de comando, direto na pasta do modelo (lê o `.pvs` e os `.ol`, em paralelo; uns 3–4 minutos no SBR).
 `tools/pvs_spools.py` faz exatamente o que `viewer/lib/spools.js` faz (mesmos passos; os testes cobrem os dois):

@@ -595,10 +595,10 @@ function endInfo(P, lines, pts, e, c, o, R, back) {
 
 // Linha de centro de um spool (uma peça) pela malha. geom: { pos (m), edges }; box: caixa envolvente
 // [x0, y0, z0, x1, y1, z1] em metros (opcional; sem ela, a da malha).
-// -> { pts [mm], od, rD, developed, bends, ends: [{ c, d, conn, nota, … }], avisos }
+// -> { pts [mm], od, rD, developed, bends, corners (um por canto de pts), ends: [{ c, d, conn, nota, … }], avisos }
 export function centerline(geom, box = null) {
   const avisos = [];
-  const empty = { pts: [], od: 0, rD: 0, developed: 0, bends: [], ends: [null, null], avisos };
+  const empty = { pts: [], od: 0, rD: 0, developed: 0, bends: [], corners: [], ends: [null, null], avisos };
   if (!geom || !geom.pos) { avisos.push("Peça sem geometria legível."); return empty; }
   const { V, S } = edgeGraph(geom);
   const { arcs, lines } = arcsAndLines(V, chains(V, S));
@@ -618,14 +618,11 @@ export function centerline(geom, box = null) {
     if (pts.length > 2) { const b = e === 0 ? corners[0] : corners[corners.length - 1]; back -= b.Rb > 0 ? b.Rb * Math.tan(b.th / 2) : 3 * R; }
     return { ...endInfo(PP, lines, pts, e, c, o, R, back - 0.5), c, d: o };
   });
-  // rD: raio de curvatura ÷ Ø externo (só as curvas firmes: tangentes iguais e 10° ou mais)
+  // rD: raio de curvatura ÷ Ø externo (só as curvas firmes: tangentes iguais e 10° ou mais). É o raio geral do
+  // isométrico; cada curva leva também o seu raio (corners[k].Rb, 0 quando não se sabe).
   let rs = bends.filter((b) => b.firme).map((b) => b.Rb / (2 * R));
   if (!rs.length) rs = bends.map((b) => b.Rb / (2 * R));
   const rD = rs.length ? median(rs) : 0;
-  if (rs.length > 1 && Math.max(...rs) - Math.min(...rs) > 0.08 * rD) {
-    const list = [...new Set(rs.map((x) => fmtMM(x * 2 * R)))].sort((a, b) => parseFloat(a.replace(/\./g, "").replace(",", ".")) - parseFloat(b.replace(/\./g, "").replace(",", ".")));
-    avisos.push(`Curvas com raios diferentes (${list.join(", ")} mm): usado o raio mediano ${fmtMM(rD * 2 * R)} mm.`);
-  }
   // caixa envolvente: o tubo (polilinha ± raio, conexões até a face) tem de cobrir a peça
   if (!box) {
     box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -642,7 +639,7 @@ export function centerline(geom, box = null) {
     if (lo[a] - b0 > folga || b1 - hi[a] > folga) falta.push(`${eixo} ${fmtMM(lo[a])}..${fmtMM(hi[a])} (peça ${fmtMM(b0)}..${fmtMM(b1)})`);
   });
   if (falta.length) avisos.push(`A linha de centro não cobre a peça toda (caixa envolvente): ${falta.join("; ")}. Confira no modelo.`);
-  return { pts, od: 2 * R, rD, developed: dev, bends, ends, avisos };
+  return { pts, od: 2 * R, rD, developed: dev, bends, corners, ends, avisos };
 }
 
 // ------------------------------------------------------------------ isométrico (formato do Vladimir, v4)
@@ -682,7 +679,12 @@ export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado 
     rD: cl.rD ? rnd(cl.rD, 2) : 2.5,
     lmin: "",
     start: pts.length ? { x: rnd(pts[0][0] / 1000, 4), y: rnd(pts[0][1] / 1000, 4), z: rnd(pts[0][2] / 1000, 4) } : { x: "", y: "", z: "" },
-    segs: pts.length > 1 ? pts.slice(1).map((p) => ({ src: "pt", x: rnd(p[0], 1), y: rnd(p[1], 1), z: rnd(p[2], 1) })) : [{ src: "lg", len: "", ang: "", to: "" }],
+    // segs[k] = ponto final do trecho k; r = raio (mm) da curva no começo do trecho (canto pts[k])
+    segs: pts.length > 1 ? pts.slice(1).map((p, k) => {
+      const s = { src: "pt", x: rnd(p[0], 1), y: rnd(p[1], 1), z: rnd(p[2], 1) }, Rb = k > 0 ? cl.corners[k - 1].Rb : 0;
+      if (Rb > 0) s.r = rnd(Rb, 1);
+      return s;
+    }) : [{ src: "lg", len: "", ang: "", to: "" }],
     ends,
     opts: { bendLabels: true, legDims: true, hatch: true, ptNums: false, ptCoords: false, bendZ: true },
     v: 4,

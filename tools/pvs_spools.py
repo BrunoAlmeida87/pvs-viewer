@@ -794,7 +794,7 @@ def centerline(geom, box=None):
     [x0, y0, z0, x1, y1, z1] em metros (opcional; sem ela, a da malha).
     -> {pts [mm], od, rD, developed, bends, ends [{c, d, conn, nota, …}], avisos}"""
     avisos = []
-    empty = {"pts": [], "od": 0, "rD": 0, "developed": 0, "bends": [], "ends": [None, None], "avisos": avisos}
+    empty = {"pts": [], "od": 0, "rD": 0, "developed": 0, "bends": [], "corners": [], "ends": [None, None], "avisos": avisos}
     if not geom or geom.get("pos") is None:
         avisos.append("Peça sem geometria legível.")
         return empty
@@ -829,13 +829,10 @@ def centerline(geom, box=None):
         info.update({"c": c, "d": o})
         ends.append(info)
     # rD: raio de curvatura ÷ Ø externo
-    # (só as curvas firmes: tangentes iguais e 10° ou mais; nas outras o raio é mal definido)
+    # (só as curvas firmes: tangentes iguais e 10° ou mais; nas outras o raio é mal definido). É o raio geral
+    # do isométrico; cada curva leva também o seu raio (corners[k]["Rb"], 0 quando não se sabe).
     rs = [b["Rb"] / (2 * R) for b in bends if b["firme"]] or [b["Rb"] / (2 * R) for b in bends]
     rD = median(rs) if rs else 0
-    if len(rs) > 1 and max(rs) - min(rs) > 0.08 * rD:
-        avisos.append("Curvas com raios diferentes (%s mm): usado o raio mediano %s mm." % (
-            ", ".join(sorted({fmt_mm(x * 2 * R) for x in rs}, key=lambda s: float(s.replace(".", "").replace(",", ".")))),
-            fmt_mm(rD * 2 * R)))
     # caixa envolvente: o tubo (polilinha ± raio, conexões até a face) tem de cobrir a peça
     if box is None:
         box = [min(Pall[0::3]), min(Pall[1::3]), min(Pall[2::3]), max(Pall[0::3]), max(Pall[1::3]), max(Pall[2::3])]
@@ -855,7 +852,8 @@ def centerline(geom, box=None):
             falta.append("%s %s..%s (peça %s..%s)" % (eixo, fmt_mm(lo[a]), fmt_mm(hi[a]), fmt_mm(b0), fmt_mm(b1)))
     if falta:
         avisos.append("A linha de centro não cobre a peça toda (caixa envolvente): %s. Confira no modelo." % "; ".join(falta))
-    return {"pts": pts, "od": 2 * R, "rD": rD, "developed": dev, "bends": bends, "ends": ends, "avisos": avisos}
+    return {"pts": pts, "od": 2 * R, "rD": rD, "developed": dev, "bends": bends, "corners": corners, "ends": ends,
+            "avisos": avisos}
 
 
 # ------------------------------------------------------------------ isométrico (formato do Vladimir, v4)
@@ -871,6 +869,18 @@ def blank_end(balao):
 
 
 CONN_DESC = {"bra": "CONECTOR COM PORCA (BRASAGEM)", "flSO": "FLANGE SOBREPOSTO", "flWN": "FLANGE DE PESCOÇO"}
+
+
+def _segs(pts, corners):
+    """segs[k] = ponto final do trecho k; r = raio (mm) da curva no começo do trecho (canto pts[k])."""
+    out = []
+    for k, p in enumerate(pts[1:]):
+        s = {"src": "pt", "x": rnd(p[0], 1), "y": rnd(p[1], 1), "z": rnd(p[2], 1)}
+        Rb = corners[k - 1]["Rb"] if k > 0 else 0
+        if Rb > 0:
+            s["r"] = rnd(Rb, 1)
+        out.append(s)
+    return out
 
 
 def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
@@ -918,8 +928,7 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
         "lmin": "",
         "start": {"x": rnd(pts[0][0] / 1000, 4), "y": rnd(pts[0][1] / 1000, 4), "z": rnd(pts[0][2] / 1000, 4)}
         if pts else {"x": "", "y": "", "z": ""},
-        "segs": [{"src": "pt", "x": rnd(p[0], 1), "y": rnd(p[1], 1), "z": rnd(p[2], 1)} for p in pts[1:]]
-        if len(pts) > 1 else [{"src": "lg", "len": "", "ang": "", "to": ""}],
+        "segs": _segs(pts, cl["corners"]) if len(pts) > 1 else [{"src": "lg", "len": "", "ang": "", "to": ""}],
         "ends": ends,
         "opts": {"bendLabels": True, "legDims": True, "hatch": True, "ptNums": False, "ptCoords": False, "bendZ": True},
         "v": 4,

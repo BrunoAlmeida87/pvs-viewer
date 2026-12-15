@@ -203,6 +203,8 @@ test("registro do spool e pacote no formato do isométrico", async () => {
   const pts = [[iso.start.x * 1000, iso.start.y * 1000, iso.start.z * 1000], ...iso.segs.map((p) => [p.x, p.y, p.z])];
   assert.ok(iso.segs.every((p) => p.src === "pt"));
   assert.ok(sameLine(pts, V, 0.1), JSON.stringify(pts));
+  // raio de cada curva no começo do trecho seguinte (mm); o primeiro trecho não tem curva
+  assert.deepEqual(iso.segs.map((p) => p.r), [undefined, 90]);
   const porcaNoInicio = near(pts, V, 0.1);
   const ini = porcaNoInicio ? iso.ends.ini : iso.ends.fim, fim = porcaNoInicio ? iso.ends.fim : iso.ends.ini;
   assert.equal(ini.conn.tipo, "bra");

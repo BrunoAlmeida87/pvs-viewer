@@ -349,6 +349,8 @@ class Spools(unittest.TestCase):
         pts = [[iso["start"][k] * 1000 for k in "xyz"]] + [[p["x"], p["y"], p["z"]] for p in iso["segs"]]
         self.assertTrue(all(p["src"] == "pt" for p in iso["segs"]))
         self.assertTrue(_same_line(pts, V, 0.1), pts)
+        # raio de cada curva no começo do trecho seguinte (mm); o primeiro trecho não tem curva
+        self.assertEqual([p.get("r") for p in iso["segs"]], [None, 90])
         ini, fim = (iso["ends"]["ini"], iso["ends"]["fim"]) if _near(pts, V, 0.1) else (iso["ends"]["fim"], iso["ends"]["ini"])
         self.assertEqual((ini["conn"]["tipo"], ini["bra"], fim["conn"]["tipo"], ini["tag"]), ("bra", True, "", ""))
         L = 300 + 400 - 2 * 90 + 90 * math.pi / 2

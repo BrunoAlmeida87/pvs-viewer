@@ -484,9 +484,10 @@ function normalize(o){
   if (!Array.isArray(n.bom)) n.bom = [];
   if (!Array.isArray(n.segs) || !n.segs.length) n.segs = [blankSeg()];
   n.ptMode = n.ptMode === "rel" ? "rel" : "abs";
-  n.segs = n.segs.map(x => x.src === "pt" ? { src:"pt", x:x.x ?? "", y:x.y ?? "", z:x.z ?? "" }
-                          : x.src === "rel" ? { src:"rel", dx:x.dx ?? "", dy:x.dy ?? "", dz:x.dz ?? "" }
-                                           : { src:"lg", len:x.len ?? "", ang:x.ang ?? "", to:x.to ?? "", ...(x.u ? { u:x.u } : {}) });
+  n.segs = n.segs.map(x => ({ ...(x.src === "pt" ? { src:"pt", x:x.x ?? "", y:x.y ?? "", z:x.z ?? "" }
+                                : x.src === "rel" ? { src:"rel", dx:x.dx ?? "", dy:x.dy ?? "", dz:x.dz ?? "" }
+                                                 : { src:"lg", len:x.len ?? "", ang:x.ang ?? "", to:x.to ?? "", ...(x.u ? { u:x.u } : {}) }),
+                            ...(isBlank(x.r) ? {} : { r:x.r }) }));
   n.v = 4;
   return n;
 }
@@ -564,6 +565,8 @@ function geometry(){
   const pts = [[0,0,0]];
   V.forEach(v => pts.push(add(pts[pts.length-1], v)));
   const od = num(S.od), R0 = Math.max(0, num(S.rD)) * od;
+  /* raio da curva no começo da linha i: o próprio (r, em mm) ou o geral (rD × Ø) */
+  const radiusOf = i => { const r = S.segs[rows[i]]?.r; return isBlank(r) ? R0 : Math.max(0, num(r)); };
   const bends = [];
   let developed = 0;
   V.forEach(v => developed += len3(v));
@@ -571,14 +574,19 @@ function geometry(){
     const la = len3(sub(pts[i], pts[i-1])), lb = len3(sub(pts[i+1], pts[i]));
     const a = norm(sub(pts[i], pts[i-1])), b = norm(sub(pts[i+1], pts[i]));
     const th = (la < 1e-9 || lb < 1e-9) ? 0 : Math.acos(Math.max(-1, Math.min(1, dot(a,b))));
-    let r = R0;
-    const t0 = th > 1e-6 && th < Math.PI - 1e-6 ? r * Math.tan(th/2) : 0;
-    let t = t0;
-    const lim = Math.min(la, lb) * 0.49;
-    if (t > lim) { t = lim; r = th > 1e-6 ? t / Math.tan(th/2) : 0; }
-    if (th > 1e-6 && r > 0) developed -= (2*t - r*th);
-    bends.push({ i, th, r, t, t0, a, b });
+    const r0 = radiusOf(i), own = !isBlank(S.segs[rows[i]]?.r);
+    const t0 = th > 1e-6 && th < Math.PI - 1e-6 ? r0 * Math.tan(th/2) : 0;
+    bends.push({ i, th, r:r0, r0, own, t:t0, t0, a, b, la, lb });
   }
+  /* quando a reta não comporta as duas curvas (a validação acusa), elas dividem a reta na proporção do avanço;
+     numa reta de ponta, a curva pode usar a reta toda */
+  bends.forEach((bd, j) => {
+    const pa = j > 0 ? bends[j-1].t0 : 0, nx = j < bends.length-1 ? bends[j+1].t0 : 0;
+    const lim = Math.min(pa + bd.t0 > bd.la ? bd.la * bd.t0 / (pa + bd.t0) : bd.t0,
+                         nx + bd.t0 > bd.lb ? bd.lb * bd.t0 / (nx + bd.t0) : bd.t0);
+    if (bd.t0 > lim) { bd.t = lim; bd.r = bd.th > 1e-6 ? lim / Math.tan(bd.th/2) : 0; }
+    if (bd.th > 1e-6 && bd.r > 0) developed -= (2*bd.t - bd.r*bd.th);
+  });
   return { pts, bends, developed, V, rows, od, info:R.info, issues:R.issues };
 }
 const isPtSrc = x => x === "pt" || x === "rel";
@@ -596,7 +604,7 @@ function validate(G){
     if (b.th > Math.PI - 0.5*DEG) push("err", [rb], srcFields(rb), `Trechos ${ra+1} e ${rb+1}: o tubo volta sobre si mesmo (180°).`);
     else if (b.th < 0.05*DEG) push("warn", [rb], srcFields(rb), `Trechos ${ra+1} e ${rb+1} estão alinhados: não há curva entre eles (podem ser um trecho só).`);
   });
-  if (num(S.rD) > 0) V.forEach((v,k) => {
+  if (bends.some(b => b.r0 > 0)) V.forEach((v,k) => {
     const L = len3(v); if (L < 1e-9) return;
     const tS = k > 0 ? bends[k-1].t0 : 0, tE = k < n-1 ? bends[k].t0 : 0;
     const need = tS + tE + lmin;
@@ -753,7 +761,8 @@ const T = (x,y,txt,size=2.2,opt="") => P(`<text x="${x.toFixed(2)}" y="${y.toFix
 const L = (x1,y1,x2,y2,w=0.18,extra="") => P(`<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke-width="${w}" ${extra}/>`);
 const R = (x,y,w,h,sw=0.25) => P(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke-width="${sw}"/>`);
 
-function drawFrame(V){
+function drawFrame(G){
+  const V = G.V;
   const LB = S.labels, H = S.header, {x0,y0,x1,y1,hdr,leftX,botY} = SHEET;
   R(4,4,289,202,0.15);
   R(x0,y0,x1-x0,y1-y0,0.35);
@@ -808,7 +817,8 @@ function drawFrame(V){
     const yy = 144 + i*3.4; if (yy > 184) return;
     T(10.8, yy, LB.branchVal, 1.6, 'text-anchor="middle"');
     v.forEach((n,k) => T(bd[k+1]+2, yy, rnd(n,1).toFixed(1), 1.6));
-    if (i < V.length-1 && num(S.rD) > 0) T(bd[4]+2, yy, num(S.rD).toFixed(2) + "D", 1.6);
+    const b = G.bends[i];
+    if (b && b.th > 1e-6 && b.r0 > 0) T(bd[4]+2, yy, (num(S.od) > 0 ? (b.r0/num(S.od)).toFixed(2) + "D" : fmt(b.r0,1)), 1.6);
   });
   L(x0, 185, leftX, 185, 0.25);
   if (H.bendAlert) T((x0+leftX)/2, 190, LB.bendAlert, 2.8, 'text-anchor="middle"');
@@ -829,19 +839,88 @@ function drawFrame(V){
 }
 
 const add2 = (a,b) => [a[0]+b[0], a[1]+b[1]], mul2 = (a,k) => [a[0]*k, a[1]*k];
-function arrowDim(p1, p2, n, d, label){
-  const a = add2(p1, mul2(n,d)), b = add2(p2, mul2(n,d));
-  L(p1[0]+n[0]*0.8, p1[1]+n[1]*0.8, a[0]+n[0]*1.2, a[1]+n[1]*1.2, 0.13);
-  L(p2[0]+n[0]*0.8, p2[1]+n[1]*0.8, b[0]+n[0]*1.2, b[1]+n[1]*1.2, 0.13);
-  L(a[0], a[1], b[0], b[1], 0.15, 'marker-start="url(#arr)" marker-end="url(#arr)"');
-  textAlong(a, b, n, label, 2.3);
+/* ---------------- Cotas e textos: formato único e sem sobreposição ---------------- */
+const fmtL = n => rnd(n,1).toFixed(1);                                   // comprimentos (mm): sempre 1 casa
+const fmtA = g => rnd(g,1).toFixed(1) + "°";                             // ângulos: sempre 1 casa
+const fmtXYZ = (ax, m) => ax + fmtSigned(m,3).replace(/^([+-])/, "$1 ") + "M"; // coordenadas (m): 3 casas
+const CH_W = 0.5, CH_H = 0.8;                                            // largura média do caractere e altura do texto (× tamanho)
+const txtW = (t, size) => String(t).length * size * CH_W;
+const textAng = (a, b) => { let g = Math.atan2(b[1]-a[1], b[0]-a[0]) * 180/Math.PI; if (g > 90) g -= 180; if (g <= -90) g += 180; return g; };
+/* retângulo (centro, largura, altura, giro em graus) como polígono */
+function boxPoly(c, w, h, ang=0){
+  const u = [Math.cos(ang*DEG), Math.sin(ang*DEG)], v = [-u[1], u[0]];
+  return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j]) => [c[0] + (u[0]*w*i + v[0]*h*j)/2, c[1] + (u[1]*w*i + v[1]*h*j)/2]);
 }
-function textAlong(a, b, n, label, size, off=1){
-  const m = [(a[0]+b[0])/2 + n[0]*off, (a[1]+b[1])/2 + n[1]*off];
-  let ang = Math.atan2(b[1]-a[1], b[0]-a[0]) * 180/Math.PI;
-  if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
-  const base = n[1] <= 0 || Math.abs(ang) > 80 ? "" : 'dominant-baseline="hanging"';
-  P(`<text x="${m[0].toFixed(2)}" y="${m[1].toFixed(2)}" font-size="${size}" text-anchor="middle" ${base} transform="rotate(${ang.toFixed(2)} ${m[0].toFixed(2)} ${m[1].toFixed(2)})">${esc(label)}</text>`);
+/* dois polígonos convexos (ou segmentos) se cruzam? (eixos separadores) */
+function polyHit(A, B){
+  for (const Q of [A, B]) for (let i = 0; i < Q.length; i++) {
+    const p = Q[i], q = Q[(i+1) % Q.length], n = [p[1]-q[1], q[0]-p[0]];
+    if (!n[0] && !n[1]) continue;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const x of A) { const d = x[0]*n[0] + x[1]*n[1]; a0 = Math.min(a0,d); a1 = Math.max(a1,d); }
+    for (const x of B) { const d = x[0]*n[0] + x[1]*n[1]; b0 = Math.min(b0,d); b1 = Math.max(b1,d); }
+    if (a1 <= b0 || b1 <= a0) return false;
+  }
+  return true;
+}
+/* ocupação da folha: cada texto escolhe, entre as posições candidatas, a primeira que não cobre outro texto,
+   o tubo ou uma linha de cota (senão, a que menos cobre) */
+function sheetLayout(bounds){
+  const texts = [], lines = [];
+  const cost = poly => {
+    let c = 0;
+    for (const t of texts) if (polyHit(poly, t)) c += 10;
+    for (const l of lines) if (polyHit(poly, l.s)) c += l.w;
+    if (poly.some(p => p[0] < bounds[0] || p[0] > bounds[2] || p[1] < bounds[1] || p[1] > bounds[3])) c += 25;
+    return c;
+  };
+  return {
+    text: poly => texts.push(poly),
+    line: (a, b, w=4) => lines.push({ s:[a, b], w }),
+    best(cands){
+      let best = cands[0], bc = Infinity;
+      for (const c of cands) {
+        const k = c.polys.reduce((s,p) => s + cost(p), 0);
+        if (k < bc) { bc = k; best = c; if (!k) break; }
+      }
+      return best;
+    }
+  };
+}
+/* texto centrado em c, girado (graus) */
+function textC(c, label, size, ang=0, opt=""){
+  const v = [-Math.sin(ang*DEG), Math.cos(ang*DEG)], o = add2(c, mul2(v, size*0.35));
+  P(`<text x="${o[0].toFixed(2)}" y="${o[1].toFixed(2)}" font-size="${size}" text-anchor="middle"${ang ? ` transform="rotate(${ang.toFixed(2)} ${o[0].toFixed(2)} ${o[1].toFixed(2)})"` : ""} ${opt}>${esc(label)}</text>`);
+}
+/* cota ao longo de a→b: candidatas dos dois lados, a distâncias e posições diferentes */
+function placeAlong(lay, a, b, n0, label, size, dists, gap){
+  const ang = textAng(a, b), w = txtW(label, size) + 0.8, h = size*CH_H + 0.4, cands = [];
+  // texto mais largo que a cota: vai para fora, depois de uma das pontas
+  const Lp = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1, out = (w/2 + 1.8) / Lp;
+  const ts = w > Lp - 2 ? [1 + out, -out, 0.5] : [0.5, 0.3, 0.7];
+  for (const d of dists) for (const n of [n0, [-n0[0], -n0[1]]]) for (const t of ts) {
+    const m = [a[0] + (b[0]-a[0])*t + n[0]*(d + gap + h/2), a[1] + (b[1]-a[1])*t + n[1]*(d + gap + h/2)];
+    cands.push({ n, d, m, polys:[boxPoly(m, w, h, ang)] });
+  }
+  const c = lay.best(cands);
+  lay.text(c.polys[0]);
+  return { ...c, ang };
+}
+/* bloco de linhas horizontais ligado ao ponto p por uma linha de chamada; dir0 = direção preferida */
+function placeBlock(lay, p, dir0, lines, dists=[6,9,12]){
+  const lh = 2.5, w = Math.max(...lines.map(l => txtW(l.t, l.s))) + 0.8, h = lines.length*lh + 0.2, cands = [];
+  for (const d of dists) for (const g of [0, 40, -40, 80, -80, 120, -120, 160, -160]) {
+    const c = Math.cos(g*DEG), s = Math.sin(g*DEG), u = [dir0[0]*c - dir0[1]*s, dir0[0]*s + dir0[1]*c];
+    const q = add2(p, mul2(u, d)), m = [q[0] + u[0]*(w/2 + 0.6), q[1] + u[1]*(h/2 + 0.4)];
+    cands.push({ q, m, u, polys:[boxPoly(m, w, h), [add2(p, mul2(u, 1.6)), q]] });
+  }
+  const c = lay.best(cands);
+  lay.text(c.polys[0]); lay.line(p, c.q);
+  L(p[0], p[1], c.q[0], c.q[1], 0.13, 'marker-start="url(#dot)"');
+  const right = c.u[0] > 0.25, left = c.u[0] < -0.25;
+  const x = right ? c.m[0] - w/2 + 0.4 : left ? c.m[0] + w/2 - 0.4 : c.m[0];
+  const anchor = right ? "start" : left ? "end" : "middle";
+  lines.forEach((l, j) => T(x, c.m[1] - h/2 + lh*(j + 0.5) + l.s*0.35, l.t, l.s, `text-anchor="${anchor}"` + (l.b ? ' font-weight="bold"' : '')));
 }
 
 function drawIso(G, errRows){
@@ -868,6 +947,14 @@ function drawIso(G, errRows){
   V.forEach((v,i) => { if (errRows.has(G.rows[i])) { const a = sc(pts[i]), b = sc(pts[i+1]); ov.push(`<line x1="${a[0].toFixed(2)}" y1="${a[1].toFixed(2)}" x2="${b[0].toFixed(2)}" y2="${b[1].toFixed(2)}" stroke="#e53935" stroke-opacity=".35" stroke-width="3.2" stroke-linecap="round"/>`); } });
   if (ov.length) P(`<g id="errOverlay">${ov.join("")}</g>`);
 
+  const lay = sheetLayout([SHEET.leftX + 1, SHEET.hdr + 1, SHEET.x1 - 1, SHEET.botY - 1]);
+  if (S.header.obs) lay.text(boxPoly([(SHEET.leftX + SHEET.x1)/2, 37], txtW(S.header.obs, 2.8), 3.4));
+  lay.text(boxPoly([SHEET.leftX + 18, SHEET.botY - 14], 20, 28));     // eixos
+  const path = pts.map(sc);
+  for (let i = 0; i + 1 < path.length; i++) lay.line(path[i], path[i+1], 8);
+
+  // desvios: triângulos hachurados com os componentes X, Y, Z
+  const legs = [];
   V.forEach((d,i) => {
     const nz = d.filter(v => Math.abs(v) > 1e-9).length;
     if (nz < 2) return;
@@ -883,92 +970,129 @@ function drawIso(G, errRows){
       const q = t.map(sc);
       if (S.opts.hatch) P(`<polygon points="${q.map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="url(#hatch)" stroke="none"/>`);
       L(q[0][0],q[0][1],q[1][0],q[1][1],0.15); L(q[1][0],q[1][1],q[2][0],q[2][1],0.15);
+      lay.line(q[0], q[1], 3); lay.line(q[1], q[2], 3);
     });
     if (S.opts.legDims) {
       let cur = p;
       [[d[0],0,0],[0,d[1],0],[0,0,d[2]]].forEach(c => {
         if (len3(c) < 1e-9) return;
-        const nx = add(cur, c), a = sc(cur), b = sc(nx);
-        const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
-        const n = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
-        textAlong(a, b, n, fmt(len3(c)), 1.9, 1.2);
+        const nx = add(cur, c);
+        legs.push([sc(cur), sc(nx), fmtL(len3(c))]);
         cur = nx;
       });
     }
   });
 
   // desenho unifilar: linha reta de ponto a ponto (sem representar o raio)
-  const path = pts.map(sc);
   P(`<polyline points="${path.map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="none" stroke-width="0.9" stroke-linejoin="miter" stroke-linecap="butt"/>`);
 
+  // pontas: símbolo, balão, etiqueta e BRA ficam fixos; as coordenadas procuram lugar depois
+  const endPos = (which) => {
+    const idx = which === "ini" ? 0 : pts.length-1, nb = which === "ini" ? 1 : pts.length-2;
+    const p = sc(pts[idx]), q = sc(pts[nb]);
+    let dir = norm([p[0]-q[0], p[1]-q[1], 0]); if (!isFinite(dir[0]) || (dir[0]===0 && dir[1]===0)) dir = [1,0,0];
+    return { idx, p, dir, perp: away(p, [-dir[1], dir[0]]) };
+  };
+  const endFixed = (which) => {
+    const E = S.ends[which], { p, dir, perp } = endPos(which);
+    if (E.conn?.tipo && TYPES[E.conn.tipo]) P(`<g>${symbolSVG(E.conn.tipo, p, dir, perp, 1)}</g>`);
+    else L(p[0]-perp[0]*1.6, p[1]-perp[1]*1.6, p[0]+perp[0]*1.6, p[1]+perp[1]*1.6, 0.35);
+    lay.text(boxPoly(p, 6, 6));
+    // candidatas em volta da ponta, começando pela posição de sempre (lado de fora, um pouco à frente)
+    const around = (u0, dists) => { const out = []; for (const d of dists) for (const g of [20, 0, 45, -20, 70, -45, 100, -70, 135, -100, 165, -135]) { const c = Math.cos(g*DEG), s = Math.sin(g*DEG); out.push({ u:[u0[0]*c - u0[1]*s, u0[0]*s + u0[1]*c], d }); } return out; };
+    const tagW = E.tag ? E.tag.length * 1.25 + 2.5 : 0;
+    if (E.balao || E.tag) {
+      const cands = around(perp, [12.5, 16, 20]).map(({ u, d }) => {
+        const o = add2(p, mul2(u, d)), right = o[0] >= p[0];
+        const polys = [[add2(p, mul2(u, 1.6)), add2(p, mul2(u, d - 2))]];
+        if (E.balao) polys.push(boxPoly(o, 4.6, 4.6));
+        const tx = right ? o[0] - 2 : o[0] - tagW + 2, ty = o[1] + (E.balao ? 4.2 : 0);
+        if (E.tag) polys.push(boxPoly([tx + tagW/2, ty - 1.5], tagW + 0.4, 3.8));
+        return { o, u, tx, ty, polys };
+      });
+      const c = lay.best(cands), o = c.o, { tx, ty } = c;
+      c.polys.forEach((q, k) => k ? lay.text(q) : lay.line(q[0], q[1]));
+      const tip = E.balao ? add2(p, mul2(c.u, len3([o[0]-p[0], o[1]-p[1], 0]) - 2)) : [o[0], ty - 1.6];
+      L(p[0], p[1], tip[0], tip[1], 0.13, 'marker-start="url(#dot)"');
+      if (E.balao) {
+        P(`<circle cx="${o[0].toFixed(2)}" cy="${o[1].toFixed(2)}" r="2" fill="#fff" stroke-width="0.2"/>`);
+        T(o[0], o[1]+0.8, E.balao, 2.2, 'text-anchor="middle"');
+      }
+      if (E.tag) {
+        if (E.balao) L(o[0], o[1]+2, o[0], ty-1.6, 0.13);
+        P(`<rect x="${tx.toFixed(2)}" y="${(ty-3.2).toFixed(2)}" width="${tagW.toFixed(2)}" height="3.4" rx="1.4" fill="#fff" stroke-width="0.2"/>`);
+        T(tx + tagW/2, ty-0.6, E.tag, 2, 'text-anchor="middle"');
+      }
+    }
+    if (E.bra) {
+      const cands = around([-perp[0], -perp[1]], [8.5, 12, 16]).map(({ u, d }) => {
+        const o = add2(p, mul2(u, d));
+        return { o, polys:[[add2(p, mul2(u, 1.6)), o], boxPoly(o, 8.4, 4)] };
+      });
+      const c = lay.best(cands), [bx, by] = c.o;
+      lay.line(c.polys[0][0], c.polys[0][1]); lay.text(c.polys[1]);
+      L(p[0], p[1], bx, by, 0.13);
+      P(`<polygon points="${[[bx-4,by],[bx-2.6,by-1.8],[bx+2.6,by-1.8],[bx+4,by],[bx+2.6,by+1.8],[bx-2.6,by+1.8]].map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="#fff" stroke-width="0.2"/>`);
+      T(bx, by+0.75, "BRA", 2, 'text-anchor="middle"');
+    }
+  };
+  const endCoords = (which) => {
+    const E = S.ends[which], { idx, p, dir } = endPos(which);
+    if (!E.coords && !S.opts.ptNums) return;
+    const lines = [];
+    if (S.opts.ptNums) lines.push({ t:"P" + idx, s:2.2, b:true });
+    if (E.coords) {
+      const abs = [num(S.start.x) + pts[idx][0]/1000, num(S.start.y) + pts[idx][1]/1000, num(S.start.z) + pts[idx][2]/1000];
+      ["X","Y","Z"].forEach((ax,j) => lines.push({ t:fmtXYZ(ax, abs[j]), s:2 }));
+    }
+    placeBlock(lay, p, dir, lines, [6, 9, 13]);
+  };
+  endFixed("ini"); if (pts.length > 1) endFixed("fim");
+
+  // comprimento de cada trecho (de canto a canto)
   V.forEach((v,i) => {
     const a = sc(pts[i]), b = sc(pts[i+1]);
     const L3 = len3(v); if (L3 < 1e-9) return;
     const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
-    const n = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
-    arrowDim(a, b, n, 6.5, fmt(L3));
+    const n0 = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
+    const label = fmtL(L3), c = placeAlong(lay, a, b, n0, label, 2.3, [6.5, 10, 13.5], 0.6);
+    const A = add2(a, mul2(c.n, c.d)), B = add2(b, mul2(c.n, c.d));
+    const a1 = add2(a, mul2(c.n, 0.8)), a2 = add2(A, mul2(c.n, 1.2)), b1 = add2(b, mul2(c.n, 0.8)), b2 = add2(B, mul2(c.n, 1.2));
+    L(a1[0], a1[1], a2[0], a2[1], 0.13); L(b1[0], b1[1], b2[0], b2[1], 0.13);
+    lay.line(a1, a2, 3); lay.line(b1, b2, 3);
+    // texto fora da cota: a linha de cota se estende até ele
+    const tt = dot([c.m[0]-A[0], c.m[1]-A[1], 0], [B[0]-A[0], B[1]-A[1], 0]) / (len3([B[0]-A[0], B[1]-A[1], 0])**2 || 1);
+    if (tt > 1 || tt < 0) { const E = tt > 1 ? B : A, F = add2(A, mul2([B[0]-A[0], B[1]-A[1]], tt + (tt > 1 ? 1 : -1) * (txtW(label, 2.3)/2 + 0.6) / (Math.hypot(B[0]-A[0], B[1]-A[1]) || 1))); L(E[0], E[1], F[0], F[1], 0.15); }
+    L(A[0], A[1], B[0], B[1], 0.15, 'marker-start="url(#arr)" marker-end="url(#arr)"');
+    lay.line(A, B);
+    textC(c.m, label, 2.3, c.ang);
   });
+
+  endCoords("ini"); if (pts.length > 1) endCoords("fim");
 
   // pontos intermediários: nº do ponto, grau da curva e coordenadas
   bends.forEach(bd => {
     const lines = [];
     const abs = [num(S.start.x) + pts[bd.i][0]/1000, num(S.start.y) + pts[bd.i][1]/1000, num(S.start.z) + pts[bd.i][2]/1000];
-    if (S.opts.ptNums) lines.push("P" + bd.i);
-    if (S.opts.bendLabels && bd.th > 1e-6) lines.push(fmt(bd.th/DEG,1) + "°");
-    if (S.opts.ptCoords) ["X","Y","Z"].forEach((ax,j) => lines.push(ax + fmtSigned(abs[j],3) + "M"));
-    else if (S.opts.bendZ) lines.push("Z" + fmtSigned(abs[2],3) + "M");
+    if (S.opts.ptNums) lines.push({ t:"P" + bd.i, s:2.2, b:true });
+    if (S.opts.bendLabels && bd.th > 1e-6) lines.push({ t:fmtA(bd.th/DEG), s:2 });
+    if (S.opts.ptCoords) ["X","Y","Z"].forEach((ax,j) => lines.push({ t:fmtXYZ(ax, abs[j]), s:2 }));
+    else if (S.opts.bendZ) lines.push({ t:fmtXYZ("Z", abs[2]), s:2 });
     if (!lines.length) return;
-    const p = sc(pts[bd.i]);
-    const a = sc(pts[bd.i-1]), c = sc(pts[bd.i+1]);
+    const p = sc(pts[bd.i]), a = sc(pts[bd.i-1]), c = sc(pts[bd.i+1]);
     const ua = norm([a[0]-p[0], a[1]-p[1], 0]), uc = norm([c[0]-p[0], c[1]-p[1], 0]);
     const bis = [ua[0]+uc[0], ua[1]+uc[1], 0];
     const nb = len3(bis) > 1e-6 ? norm([-bis[0], -bis[1], 0]) : [-uc[1], uc[0], 0];
-    const q = [p[0] + nb[0]*7, p[1] + nb[1]*6];
-    L(p[0], p[1], q[0], q[1], 0.13, 'marker-start="url(#dot)"');
-    const anchor = q[0] < p[0] ? "end" : "start", dx = anchor === "end" ? -0.6 : 0.6;
-    const y0 = nb[1] < 0 ? q[1] - (lines.length-1)*2.5 : q[1] + 1.6;
-    lines.forEach((t,j) => { const b = j === 0 && S.opts.ptNums; T(q[0] + dx, y0 + j*2.5, t, b ? 2.2 : 2, `text-anchor="${anchor}"` + (b ? ' font-weight="bold"' : '')); });
+    placeBlock(lay, p, nb, lines);
   });
 
-  const endInfo = (which) => {
-    const idx = which === "ini" ? 0 : pts.length-1;
-    const nb = which === "ini" ? 1 : pts.length-2;
-    const E = S.ends[which], p = sc(pts[idx]), q = sc(pts[nb]);
-    let dir = norm([p[0]-q[0], p[1]-q[1], 0]); if (!isFinite(dir[0]) || (dir[0]===0 && dir[1]===0)) dir = [1,0,0];
-    const perp = away(p, [-dir[1], dir[0]]);
-    if (E.conn?.tipo && TYPES[E.conn.tipo]) P(`<g>${symbolSVG(E.conn.tipo, p, dir, perp, 1)}</g>`);
-    else L(p[0]-perp[0]*1.6, p[1]-perp[1]*1.6, p[0]+perp[0]*1.6, p[1]+perp[1]*1.6, 0.35);
-    const o = [p[0] + perp[0]*12 + dir[0]*4, p[1] + perp[1]*12 + dir[1]*4];
-    if (E.balao) {
-      L(p[0], p[1], o[0], o[1], 0.13, 'marker-start="url(#dot)"');
-      P(`<circle cx="${o[0].toFixed(2)}" cy="${o[1].toFixed(2)}" r="2" fill="#fff" stroke-width="0.2"/>`);
-      T(o[0], o[1]+0.8, E.balao, 2.2, 'text-anchor="middle"');
-    }
-    if (E.tag) {
-      const right = o[0] >= p[0];
-      const tw = E.tag.length * 1.25 + 2.5, ty = o[1] + 4.2;
-      const tx = right ? o[0] - 2 : o[0] - tw + 2;
-      if (E.balao) L(o[0], o[1]+2, o[0], ty-1.6, 0.13); else L(p[0], p[1], o[0], ty-1.6, 0.13);
-      P(`<rect x="${tx.toFixed(2)}" y="${(ty-3.2).toFixed(2)}" width="${tw.toFixed(2)}" height="3.4" rx="1.4" fill="#fff" stroke-width="0.2"/>`);
-      T(tx + tw/2, ty-0.6, E.tag, 2, 'text-anchor="middle"');
-    }
-    if (E.bra) {
-      const bx = p[0] - perp[0]*8 + dir[0]*3, by = p[1] - perp[1]*8 + dir[1]*3;
-      L(p[0], p[1], bx, by, 0.13);
-      P(`<polygon points="${[[bx-4,by],[bx-2.6,by-1.8],[bx+2.6,by-1.8],[bx+4,by],[bx+2.6,by+1.8],[bx-2.6,by+1.8]].map(v=>v.map(n=>n.toFixed(2)).join(",")).join(" ")}" fill="#fff" stroke-width="0.2"/>`);
-      T(bx, by+0.75, "BRA", 2, 'text-anchor="middle"');
-    }
-    if (E.coords || S.opts.ptNums) {
-      const abs = [num(S.start.x) + pts[idx][0]/1000, num(S.start.y) + pts[idx][1]/1000, num(S.start.z) + pts[idx][2]/1000];
-      const cx = p[0] + dir[0]*7 - perp[0]*3, cy = p[1] + dir[1]*7 - perp[1]*3 + 4;
-      const anchor = dir[0] >= 0 ? "start" : "end";
-      L(p[0], p[1], cx, cy - 2.6, 0.13);
-      let j0 = 0;
-      if (S.opts.ptNums) { T(cx, cy, "P" + idx, 2.2, `text-anchor="${anchor}" font-weight="bold"`); j0 = 1; }
-      if (E.coords) ["X","Y","Z"].forEach((ax,j) => T(cx, cy + (j+j0)*2.6, ax + fmtSigned(abs[j],3).replace(/^([+-])/, "$1 ") + "M", 2, `text-anchor="${anchor}"`));
-    }
-  };
-  endInfo("ini"); if (pts.length > 1) endInfo("fim");
+  // componentes X, Y, Z dos desvios (os menos importantes ficam por último)
+  legs.forEach(([a, b, label]) => {
+    const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
+    const n0 = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
+    const c = placeAlong(lay, a, b, n0, label, 1.9, [0, 2.5, 5, 7.5], 0.5);
+    textC(c.m, label, 1.9, c.ang);
+  });
 }
 
 function drawAxes(){
@@ -995,7 +1119,7 @@ function render(){
   P(`<rect x="0" y="0" width="297" height="210" fill="#fff"/>`);
   P(`<g fill="#000" stroke="#000" font-family="'Arial Narrow','Liberation Sans Narrow',Arial,sans-serif">`);
   P(`<style>text{stroke:none}</style>`);
-  drawFrame(g.V);
+  drawFrame(g);
   if (S.header.obs) T((SHEET.leftX + SHEET.x1)/2, 38, S.header.obs, 2.8, 'text-anchor="middle"');
   drawIso(g, errRows);
   drawAxes();
@@ -1033,6 +1157,8 @@ function showValidation(g, errs){
     if (selTo) selTo.options[0].text = first ? "direção" : "para…";
     const angEl = panel.querySelector(`[data-s="${i}.ang"]`);
     if (angEl) { angEl.disabled = first; angEl.placeholder = first ? "—" : "90"; }
+    const rEl = panel.querySelector(`[data-s="${i}.r"]`);
+    if (rEl) { rEl.disabled = first; if (first) rEl.placeholder = "—"; }
     row.classList.toggle("srcpt", isPtSrc(s.src));
     if (inf.blank) return;
     if (isPtSrc(s.src)) {
@@ -1051,7 +1177,8 @@ function showValidation(g, errs){
   const el = document.getElementById("devInfo");
   if (el) {
     const eI = connE(S.ends.ini.conn), eF = connE(S.ends.fim.conn);
-    let txt = num(S.rD) > 0 ? `Desenvolvido: <b>${fmt(g.developed,1)} mm</b> (R ${fmt(num(S.rD)*num(S.od),1)})`
+    const rs = [...new Set(g.bends.filter(b => b.th > 1e-6 && b.r0 > 0).map(b => fmt(b.r0,1)))];
+    let txt = rs.length ? `Desenvolvido: <b>${fmt(g.developed,1)} mm</b> (R ${rs.join(" / ")})`
                             : `Soma dos trechos: <b>${fmt(g.developed,1)} mm</b>`;
     if (S.ends.ini.conn.tipo || S.ends.fim.conn.tipo) txt += `  •  Corte: <b>${fmt(g.developed + eI + eF,1)} mm</b> <span class="tip" data-tip="Comprimento desenvolvido ajustado pelas conexões das pontas: início ${fmtSigned(eI,1)} mm, fim ${fmtSigned(eF,1)} mm.">?</span>`;
     el.innerHTML = txt;
@@ -1096,10 +1223,12 @@ function buildPanel(){
   const inp = (key, val, cls, ph="") => `<td><input type="number" step="any" class="${cls}" data-s="${key}" value="${esc(val ?? "")}" placeholder="${ph}"></td>`;
   const rel = S.ptMode === "rel";
   const ptVal = (s,k) => rel ? (s.src === "rel" ? s["d"+k] : "") : (s.src === "pt" ? s[k] : "");
+  const Rg = num(S.rD) > 0 && num(S.od) > 0 ? fmt(num(S.rD)*num(S.od),1) : "";
   const segRows = S.segs.map((s,i) => `<tr data-row="${i}" class="${isPtSrc(s.src)?"srcpt":""}">
       <td class="n">${i+1}</td>
       ${inp(i+".len", s.src==="lg" ? s.len : "", "lg")}
       ${inp(i+".ang", s.src==="lg" ? s.ang : "", "lg", "90")}
+      ${inp(i+".r", s.r, "rb", Rg)}
       <td><select class="lg" data-s="${i}.to">${toOpts(s.src==="lg" ? s.to : "")}</select></td>
       <td class="sep"></td>
       ${inp(i+".x", ptVal(s,"x"), "pt", rel?"0":"")}${inp(i+".y", ptVal(s,"y"), "pt", rel?"0":"")}${inp(i+".z", ptVal(s,"z"), "pt", rel?"0":"")}
@@ -1123,11 +1252,11 @@ function buildPanel(){
   <div class="pb ${on("tr")}" data-pb="tr">
     <table class="tr">
       <thead>
-        <tr><th></th><th class="grp" colspan="3">Trecho ${tip(HELP_TR)}</th><th></th><th class="grp" colspan="3"><select id="ptMode" class="ptmode"><option value="abs" ${rel?"":"selected"}>Ponto final – absoluto</option><option value="rel" ${rel?"selected":""}>Ponto final – relativo</option></select> ${tip("Absoluto: coordenadas do ponto no fim do trecho (mm). O ponto fica fixo.\nRelativo: quanto o trecho anda em X, Y e Z a partir do ponto anterior, que vale (0,0,0). O trecho acompanha se os anteriores mudarem.\nDigitar aqui faz o comprimento e a curva serem calculados.")}</th><th></th></tr>
-        <tr><th></th><th>Comp. (mm)</th><th>Grau</th><th>Curvar para</th><th></th>${rel ? "<th>ΔX</th><th>ΔY</th><th>ΔZ</th>" : "<th>X</th><th>Y</th><th>Z</th>"}<th></th></tr>
+        <tr><th></th><th class="grp" colspan="4">Trecho ${tip(HELP_TR)}</th><th></th><th class="grp" colspan="3"><select id="ptMode" class="ptmode"><option value="abs" ${rel?"":"selected"}>Ponto final – absoluto</option><option value="rel" ${rel?"selected":""}>Ponto final – relativo</option></select> ${tip("Absoluto: coordenadas do ponto no fim do trecho (mm). O ponto fica fixo.\nRelativo: quanto o trecho anda em X, Y e Z a partir do ponto anterior, que vale (0,0,0). O trecho acompanha se os anteriores mudarem.\nDigitar aqui faz o comprimento e a curva serem calculados.")}</th><th></th></tr>
+        <tr><th></th><th>Comp. (mm)</th><th>Grau</th><th>R (mm) ${tip("Raio desta curva (no começo do trecho). Vazio = o raio geral (Raio ×D × Ø). Spools vindos do modelo já trazem o raio de cada curva.")}</th><th>Curvar para</th><th></th>${rel ? "<th>ΔX</th><th>ΔY</th><th>ΔZ</th>" : "<th>X</th><th>Y</th><th>Z</th>"}<th></th></tr>
       </thead>
       <tbody>
-        <tr class="p0"><td class="n"><b>P0</b></td><td colspan="3" style="font-size:11px;color:var(--muted)">ponto inicial${rel ? " (absoluto)" : ""}</td><td class="sep"></td>
+        <tr class="p0"><td class="n"><b>P0</b></td><td colspan="4" style="font-size:11px;color:var(--muted)">ponto inicial${rel ? " (absoluto)" : ""}</td><td class="sep"></td>
           <td><input type="number" step="any" data-s="P0.x" placeholder="0"></td><td><input type="number" step="any" data-s="P0.y" placeholder="0"></td><td><input type="number" step="any" data-s="P0.z" placeholder="0"></td><td></td></tr>
         ${segRows}
       </tbody>
@@ -1136,7 +1265,7 @@ function buildPanel(){
     <div id="errBox" class="errbox"></div>
     <div class="row">
       ${field("od","Ø ext. (mm)","","number")}
-      <label class="f"><span>Raio (×D) ${tip("Opcional. Não aparece no desenho (unifilar). Serve para o comprimento desenvolvido e para avisar quando a reta é curta demais para curvar.")}</span>${inputOf("rD","number",'placeholder="—"')}</label>
+      <label class="f"><span>Raio geral (×D) ${tip("Opcional. Não aparece no desenho (unifilar). Serve para o comprimento desenvolvido e para avisar quando a reta é curta demais para curvar. Vale para as curvas sem raio próprio (coluna R).")}</span>${inputOf("rD","number",'placeholder="—"')}</label>
       <label class="f"><span>Reta mín. (mm) ${tip("Reta mínima exigida entre duas curvas (ex.: para a fixação da curvadeira). Opcional.")}</span>${inputOf("lmin","number",'placeholder="0"')}</label>
     </div>
     <div class="info" id="devInfo"></div>
@@ -1184,23 +1313,26 @@ function setPath(path, val){
 }
 let tmr;
 /* troca a forma de definição de uma linha mantendo a geometria atual */
+const keepR = (i, s) => { if (!isBlank(s.r)) S.segs[i].r = s.r; };
 function toLG(i){
   const s = S.segs[i]; if (s.src === "lg") return;
   const inf = lastG?.info?.[i];
-  if (!inf || inf.blank) { S.segs[i] = blankSeg(); return; }
+  if (!inf || inf.blank) { S.segs[i] = blankSeg(); keepR(i, s); return; }
   const n = { src:"lg", len:rnd(inf.len,2), ang:inf.ang == null ? "" : rnd(inf.ang,2), to:inf.to || "" };
   if (inf.to === "livre" && inf.u) n.u = inf.u.map(x => rnd(x,6));
-  S.segs[i] = n;
+  S.segs[i] = n; keepR(i, s);
 }
 function toPT(i){
   const s = S.segs[i]; if (s.src === "pt") return;
   const inf = lastG?.info?.[i];
   S.segs[i] = inf && !inf.blank ? { src:"pt", x:rnd(inf.P[0],3), y:rnd(inf.P[1],3), z:rnd(inf.P[2],3) } : { src:"pt", x:"", y:"", z:"" };
+  keepR(i, s);
 }
 function toREL(i){
   const s = S.segs[i]; if (s.src === "rel") return;
   const inf = lastG?.info?.[i];
   S.segs[i] = inf && !inf.blank ? { src:"rel", dx:rnd(inf.v[0],3), dy:rnd(inf.v[1],3), dz:rnd(inf.v[2],3) } : { src:"rel", dx:"", dy:"", dz:"" };
+  keepR(i, s);
 }
 function segInput(el){
   const [a, f] = el.dataset.s.split(".");
@@ -1212,6 +1344,7 @@ function segInput(el){
     return;
   }
   const i = +a;
+  if (f === "r") { if (isBlank(el.value)) delete S.segs[i].r; else S.segs[i].r = el.value; return; }
   if (["len","ang","to"].includes(f)) {
     if (S.segs[i].src !== "lg") {
       toLG(i);
