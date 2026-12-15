@@ -24,12 +24,17 @@ export function initSpools(app) {
 
   // Geometria do spool: o .ol lido direto (sem unir vértices: igual a tools/pvs_spools.py) quando o
   // modelo veio da pasta original; na pasta convertida, a geometria do visualizador.
+  // A leitura tenta de novo (até 4 vezes, com espera crescente): num servidor, enquanto o modelo ainda carrega,
+  // um pedido pode falhar só por excesso de pedidos ao mesmo tempo.
   async function geometryOf(p) {
     if (app.access && app.readModelFile) {
-      try {
-        const f = await app.readModelFile(app.tree.shapes[p]);
-        if (f) return geomFromOL(loadOL(new Uint8Array(await f.arrayBuffer())));
-      } catch (e) { console.warn("spool: .ol da peça", p, e); }
+      for (let k = 0; k < 4; k++) {
+        if (k) await new Promise((r) => setTimeout(r, 400 * k));
+        try {
+          const f = await app.readModelFile(app.tree.shapes[p]);
+          if (f) return geomFromOL(loadOL(new Uint8Array(await f.arrayBuffer())));
+        } catch (e) { console.warn("spool: .ol da peça", p, e); }
+      }
     }
     return app.canReadGeometry() ? await app.partGeometry(p) : null;
   }
