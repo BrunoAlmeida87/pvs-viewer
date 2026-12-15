@@ -266,6 +266,7 @@
         <div class="row2"><button id="groupExport" title="Salva somente os grupos criados nesta aba, em JSON">Exportar grupos (JSON)</button><button id="groupImport">Importar estrutura</button></div>
         <button id="objExport">Exportar seleção em OBJ</button>
         <div class="row2"><button id="gltfExport" title="A seleção (ou tudo o que está visível) em glTF: visualizadores 3D na web, Blender">Exportar glTF (.glb)</button><button id="ifcExport" title="A seleção (ou tudo o que está visível) em IFC4: ferramentas BIM, com as propriedades">Exportar IFC</button></div>
+        <button id="spoolExport2" title="Os spools de tubulação da seleção (ou os visíveis) no formato do isométrico: salva o .json, abre a lista na aba Isométrico e desenha a linha de centro sobre o modelo">Exportar spools (isométrico)</button>
         <input id="groupFile" type="file" accept=".json,application/json" hidden>
         <div class="expBox">
           <b>Exportar a estrutura reorganizada</b>
@@ -881,7 +882,7 @@ import("./viewer.js?v=f-2").catch((err) => {
 </script>
 <!-- Isométrico: aba de tela cheia com o sistema de isométricos de tubulação (ui/isometrico.js) -->
 <div id="isoPane" hidden>
-  <div class="isoHead"><button id="isoBack" type="button" title="Voltar ao modelo 3D"><svg><use href="#i-cube"/></svg><span>Modelo 3D</span></button><b>Isométrico</b><span class="muted small">isométricos de tubulação e lista de spools</span><button id="spoolExport" type="button" title="Gera os spools de tubulação da seleção (ou do modelo todo), salva o .json e importa na lista de Spools"><svg><use href="#i-iso"/></svg><span>Spools do modelo</span></button></div>
+  <div class="isoHead"><button id="isoBack" type="button" title="Voltar ao modelo 3D"><svg><use href="#i-cube"/></svg><span>Modelo 3D</span></button><b>Isométrico</b><span class="muted small">isométricos de tubulação e lista de spools</span><button id="spoolExport" type="button" title="Gera os spools de tubulação da seleção (ou os visíveis), salva o .json, importa na lista de Spools e desenha a linha de centro sobre o modelo"><svg><use href="#i-iso"/></svg><span>Spools do modelo</span></button></div>
   <iframe id="isoFrame" title="Isométrico"></iframe>
 </div>
 </body>

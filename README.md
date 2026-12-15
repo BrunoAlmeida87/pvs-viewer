@@ -213,24 +213,39 @@ num spool que veio do visualizador, seleciona e enquadra as peças dele. Funcion
 A cópia fica em `viewer/isometrico/` e é atualizada a partir do fork com
 `python tools/sync_isometrico.py ../isometrico` (o three.js passa a vir de `viewer/vendor/`).
 
-**Spools do modelo** (na aba Isométrico; no botão direito: *Exportar spool…*; no celular, *Spools* em Ferramentas)
-gera um isométrico para cada spool de tubulação da seleção (ou do modelo todo), salva o `.json` e o importa na lista
-de Spools. Um item de tubulação tem o número 5 logo depois das duas letras do bigrama (`EW5…`, `DV5…`); o spool é a
-montagem com esse código que não tem outra montagem de tubulação abaixo dela. Do modelo saem:
-- **linha de centro**, pelas arestas circulares das peças (bordas dos tubos e das curvas): retas, curvas (vértice no
-  cruzamento das retas, raio de curvatura pela tangente), Ø externo e espessura; a linha vai até a face da peça da
-  ponta (ex.: flange). Coordenadas do modelo (início em m, pontos em mm, como no isométrico);
-- **cabeçalho** (item, linha, nome, revisão, pintura, isolamento, pressões, quando há essas propriedades),
-  **lista de materiais** (peças agrupadas por descrição, seção e material; tubo em metros) e **tipo de conexão** das
-  pontas pela descrição da peça (flange WN/SO/SW/cego, rosca, anel cortante…);
-- **avisos**: ramais de tês (o isométrico é uma linha só), reduções, curvas de raios diferentes, Ø das propriedades
-  diferente do da geometria, peças sem geometria.
+**Exportar spools**: no botão direito (*Exportar spool…* num spool, *Exportar N spools…* numa linha, pacote ou seção),
+em **Spools do modelo** na aba Isométrico, em *Exportar spools (isométrico)* na aba Minha estrutura e, no celular, em
+*Spools* (Ferramentas). Pega os spools da seleção (sem seleção, os visíveis), gera o isométrico de cada um, salva o
+`.json` (pacote `isometrico-spools`), importa na lista de Spools (um spool só abre direto no isométrico) e desenha a
+linha de centro sobre o modelo para conferir: vermelho = linha, verde = ponta inicial, azul = ponta final, laranja =
+spool com alerta (o botão direito tem *Ocultar linhas de centro dos spools*).
 
-O mesmo em linha de comando, direto na pasta do modelo (lê o `.pvs` e os `.ol`):
+No SBR cada spool é **uma peça** com "SPOOL" no nome (`SMB-P4161453 - PIPING SPOOL DEFINED BY INTEGRATION`), dentro da
+linha (`LPR-DV50103Y1`: o 5 depois das duas letras do bigrama), dentro do pacote (`SMB-0S04-OUT-…`), dentro da seção.
+As propriedades só têm `libelle` e `part_objectid`; o resto sai da malha da peça (o `.ol`):
+- **linha de centro**: as bordas circulares do tubo (arestas do CAD) são as estações; retas ligam bordas alinhadas e
+  cada curva vira o ponto de cruzamento dos eixos dos trechos vizinhos (polilinha de cantos vivos). Quando o `.ol` traz
+  a linha de centro do CAD como arestas (o caso comum), ela diz quem é vizinho de quem, mesmo faltando bordas;
+- **Ø externo** (o tubo é maciço no modelo: a espessura não sai da geometria), **rD** = raio de curvatura ÷ Ø
+  (mediana das curvas), **comprimento desenvolvido** (vai para a lista de materiais: `TUBO OD14`, em metros);
+- **pontas** = centro exato da borda circular da ponta do tubo. A conexão da ponta é estimada pelo que há em volta
+  (porca sextavada → brasagem; flange com o tubo entrando → sobreposto; senão de pescoço) e sempre gera um aviso
+  "confira"; a face externa, a direção e as medidas da conexão ficam em `iso.origem.pontas`;
+- **avisos** (para conferir): ramais/tês (só a linha principal entra no isométrico), curvas de raios diferentes,
+  linha de centro que não cobre a caixa envolvente da peça, reduções e outras peças separadas na mesma linha.
+- Cabeçalho: `item` = código sem `SMB-`, `line` = a linha (`LPR-…`), `idno` = a linha sem `LPR-`. Coordenadas do
+  modelo: `start` em metros, `segs` com os pontos absolutos em mm (formato v4 do isométrico).
+
+No SBR inteiro (9.925 spools), 96% saem sem alerta de geometria; os ~4% restantes pedem conferência (ramais reais,
+peças além do tubo, curvas de raios diferentes).
+
+O mesmo em linha de comando, direto na pasta do modelo (lê o `.pvs` e os `.ol`, em paralelo; uns 3–4 minutos no SBR).
+`tools/pvs_spools.py` faz exatamente o que `viewer/lib/spools.js` faz (mesmos passos; os testes cobrem os dois):
 
 ```
 python tools/pvs_spools.py "X:\Arquivos\03 - Trabalho SBR\Maquete SBR\SBR.pvs"   # grava spools-SBR.json ao lado do .pvs
-python tools/pvs_spools.py SBR.pvs --inspecionar --filtro EW5  # mostra como a tubulação está na árvore
+python tools/pvs_spools.py SBR.pvs --filtro LPR-KT5             # só os spools cujo código ou linha contém o texto
+python tools/pvs_spools.py SBR.pvs --inspecionar --filtro DV5   # mostra como a tubulação está na árvore
 ```
 
 ### Animação de montagem (tecla V)

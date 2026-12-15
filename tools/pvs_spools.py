@@ -1,11 +1,11 @@
 """Spools de tubulação de um modelo Creo View (.pvs + .ol) no formato de isométrico do sistema do
-Vladimir ("isometrico-spools"), o mesmo que o botão "Spools do modelo" do visualizador gera.
-Espelho de viewer/lib/spools.js (mesma lógica; ver os comentários de lá).
+Vladimir ("isometrico-spools"), o mesmo que "Exportar spools" do visualizador gera.
+Espelho de viewer/lib/spools.js (mesma lógica, mesmos nomes; ver os comentários de lá).
 
     python tools/pvs_spools.py "X:\\...\\Maquete SBR\\SBR.pvs"                 -> spools-SBR.json ao lado do .pvs
-    python tools/pvs_spools.py SBR.pvs -o saida.json --filtro EW5             só os spools cujo código contém EW5
-    python tools/pvs_spools.py SBR.pvs --inspecionar [--filtro EW5] [-n 40]   mostra a árvore e as propriedades
-                                                                            dos itens de tubulação (para conferir)
+    python tools/pvs_spools.py SBR.pvs -o saida.json --filtro LPR-KT5         só os spools cujo código ou linha contém o texto
+    python tools/pvs_spools.py SBR.pvs --inspecionar [--filtro DV5] [-n 40]   mostra a árvore dos spools (para conferir)
+    python tools/pvs_spools.py SBR.pvs --processos 8                          usa 8 processos (padrão: núcleos - 1)
 Os .ol são procurados na pasta do .pvs (e subpastas).
 """
 import argparse
@@ -24,11 +24,13 @@ SPOOL_FORMAT = "isometrico-spools"
 SPOOL_VERSION = 1
 VERSION = "1.7.0"
 
-# ------------------------------------------------------------------ códigos e propriedades
-PIPE = re.compile(r"^(?:LPR-[^A-Za-z0-9]*)?([A-Za-z]{2})5\d", re.I)
+# ------------------------------------------------------------------ spools na árvore
+SPOOL_NAME = re.compile(r"\bSPOOL\b", re.I)
+LINE = re.compile(r"^LPR-([A-Za-z]{2})5\d{3,}", re.I)
 
 
 def code_of(object_id, name):
+    """O código de um item: part_objectid sem o prefixo ("PRODUIT/", "LPR/"), senão a primeira palavra do nome."""
     code = str(object_id or "").strip()
     slash = code.rfind("/")
     if slash >= 0:
@@ -39,179 +41,77 @@ def code_of(object_id, name):
     return parts[0] if parts else ""
 
 
-def pipe_bigrama(code):
-    m = PIPE.match(code or "")
+def item_of(code):
+    """Número do item no isométrico: o código sem o prefixo da empresa (SMB-P4161453 -> P4161453)."""
+    return re.sub(r"^[A-Za-z]{2,4}-(?=[A-Za-z]?\d)", "", code or "")
+
+
+def line_bigrama(code):
+    m = LINE.match(code or "")
     return m.group(1).upper() if m else ""
 
 
-KEYS = {
-    "desc": r"^(description|descri[çc][ãa]o|designation|d[ée]signation|libell?e|denomina[çc][ãa]o)$",
-    "material": r"^(material|mat[ée]riau|mat[ée]rial)$",
-    "section": r"^(section|se[çc][ãa]o|profil[e]?|size|dimens[ãa]o)$",
-    "thickness": r"^(thickness|espessura|[ée]paisseur|wall.?thickness)$",
-    "od": r"^(od|outside.?diameter|outer.?diameter|di[âa]metro.?externo|diam[eè]tre.?ext[ée]rieur)$",
-    "length": r"^(length|comprimento|longueur)$",
-    "weight": r"^(unit.?weight|peso.?unit[áa]rio|poids.?unitaire|weight|peso|poids)$",
-    "line": r"^(line|linha|ligne|line.?n(umber|o|º)?|pipe.?line|n[ºo°]?.?(da.?)?linha)$",
-    "ref": r"^(reference|refer[êe]ncia|r[ée]f[ée]rence|part.?number|item.?code|c[óo]digo|code.?article)$",
-    "rev": r"^(revision|revis[ãa]o|rev|issue|indice|indice.?de.?r[ée]vision)$",
-    "paint": r"^(paint|pintura|peinture)$",
-    "insul": r"^(insulation|isolamento|isolation|calorifuge)$",
-    "wp": r"^(working.?pressure|press[ãa]o.?de.?(trabalho|opera[çc][ãa]o)|pression.?de.?service|design.?pressure)$",
-    "tp": r"^(test.?pressure|press[ãa]o.?de.?teste|pression.?d.?[ée]preuve)$",
-}
-KEYS = {k: re.compile(v, re.I) for k, v in KEYS.items()}
-
-
-def pick(props, what):
-    for k, v in (props or {}).items():
-        if KEYS[what].match(k.strip()) and str(v).strip():
-            return str(v).strip()
-    return ""
-
-
-def number_of(v):
-    m = re.search(r"[-+]?\d+(?:[.,]\d+)?", str(v if v is not None else ""))
-    return float(m.group(0).replace(",", ".")) if m else float("nan")
-
-
-def size_from_props(props):
-    od, t = number_of(pick(props, "od")), number_of(pick(props, "thickness"))
-    sec = pick(props, "section") + " " + pick(props, "desc")
-    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X*]\s*(\d+(?:[.,]\d+)?)", sec)
-    if m:
-        a, b = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
-        if not od > 0 and a > b:
-            od = a
-        if not t > 0 and a > b:
-            t = b
-    if not od > 0:
-        d = re.search(r"[Øø⌀]\s*(\d+(?:[.,]\d+)?)", sec)
-        if d:
-            od = float(d.group(1).replace(",", "."))
-    return {"od": od if 3 <= od <= 3000 else 0, "t": t if 0 < t < 200 else 0}
-
-
-def length_m(v):
-    s = str(v if v is not None else "").lower()
-    n = number_of(s)
-    if not n > 0:
-        return 0.0
-    if re.search(r"mm\b", s):
-        return n / 1000
-    if re.search(r"\bm\b", s):
-        return n
-    return n / 1000 if n > 20 else n
-
-
-def kind_of(desc):
-    d = str(desc or "").lower()
-    if re.search(r"flange|flang|bride", d):
-        return "flange"
-    if re.search(r"\bt[êe]e?\b|\btee\b|\bt[ée] ", d):
-        return "tee"
-    if re.search(r"redu[çcz]|r[ée]duction|reducer", d):
-        return "reducer"
-    if re.search(r"cotovelo|elbow|coude|\bcurva\b|\bbend\b", d):
-        return "elbow"
-    if re.search(r"tubo|pipe|tube|\btubing\b", d):
-        return "pipe"
-    return "other"
-
-
-def conn_of(desc):
-    d = str(desc or "").lower()
-    if re.search(r"flange|flang|bride", d):
-        if re.search(r"blind|cego|pleine", d):
-            return {"tipo": "flBL"}
-        if re.search(r"slip.?on|\bso\b|sobreposto|plate|[àa] plat", d):
-            return {"tipo": "flSO"}
-        if re.search(r"socket|\bsw\b|encaixe|emboîter|emboiter", d):
-            return {"tipo": "flSW"}
-        if re.search(r"weld.?neck|\bwn\b|pesco[çc]o|[àa] collerette|collerette", d):
-            return {"tipo": "flWN"}
-        return {"tipo": "flWN", "aviso": "tipo de flange não identificado na descrição; usado flange de pescoço (WN)"}
-    for pat, tipo in ((r"uni[ãa]o|union|raccord union", "thU"),
-                      (r"ermeto|anel.?cortante|cutting.?ring|din.?2353|iso.?8434|bague coupante", "erm"),
-                      (r"straub", "stb"), (r"victaulic|ranhur|groov|rainur", "grv"), (r"brasag|braz|brasure", "bra"),
-                      (r"cravad|prensad|press.?fit|lokring|pyplok|sertir", "crv"), (r"rosc|thread|npt|bsp|filet", "thM")):
-        if re.search(pat, d):
-            return {"tipo": tipo}
-    return {"tipo": ""}
-
-
-# ------------------------------------------------------------------ spools na árvore
 def find_spools(tree, nodes=None):
-    names, parent, part, p0, p1 = tree["names"], tree["parent"], tree["part"], tree["p0"], tree["p1"]
+    """Spools = peças com "SPOOL" no nome (no SBR: "SMB-P… - PIPING SPOOL DEFINED BY INTEGRATION").
+    A linha é o item acima com código de tubulação (LPR-XX5…), o pacote é o item acima da linha, a seção é
+    o item logo abaixo da raiz. nodes: só os spools dentro destes nós (ou que sejam eles); vazio = todos."""
+    names, parent, part = tree["names"], tree["parent"], tree["part"]
     P = tree["props"]
     N = len(names)
-    keys = P["keys"]
-    oi = keys.index("part_objectid") if "part_objectid" in keys else -1
+    oi = P["keys"].index("part_objectid") if "part_objectid" in P["keys"] else -1
 
     def props_of(n):
-        return {keys[P["kv"][2 * i]]: P["vals"][P["kv"][2 * i + 1]] for i in range(P["start"][n], P["start"][n + 1])}
+        o = {}
+        for i in range(P["start"][n], P["start"][n + 1]):
+            o[P["keys"][P["kv"][2 * i]]] = P["vals"][P["kv"][2 * i + 1]]
+        return o
 
-    code, big = [""] * N, [""] * N
-    for n in range(N):
-        oid = ""
+    def objid(n):
         if oi >= 0:
             for i in range(P["start"][n], P["start"][n + 1]):
                 if P["kv"][2 * i] == oi:
-                    oid = P["vals"][P["kv"][2 * i + 1]]
-        code[n] = code_of(oid, names[n])
-        big[n] = pipe_bigrama(code[n])
+                    return P["vals"][P["kv"][2 * i + 1]]
+        return ""
 
-    def is_asm(n):
-        return part[n] < 0 and p1[n] > p0[n]
-
-    def pipe_asm(n):
-        return bool(big[n]) and is_asm(n)
-
-    last, below = list(range(N)), [False] * N
-    for n in range(N - 1, 0, -1):
-        p = parent[n]
-        if p < 0:
-            continue
-        last[p] = max(last[p], last[n])
-        if pipe_asm(n) or below[n]:
-            below[p] = True
-    in_asm = [False] * N
-    for n in range(N):
-        p = parent[n]
-        if p >= 0:
-            in_asm[n] = in_asm[p] or pipe_asm(p)
-    sel = list(nodes) if nodes else None
-
-    def wanted(s):
-        return not sel or any(n <= s <= last[n] or s <= n <= last[s] for n in sel)
-
+    sel = set(nodes) if nodes else None
+    kids = None
     out = []
     for n in range(N):
-        is_spool = (pipe_asm(n) and not below[n]) or (bool(big[n]) and part[n] >= 0 and not in_asm[n])
-        if not is_spool or not wanted(n):
+        if part[n] < 0 or not SPOOL_NAME.search(names[n]):
             continue
-        leaves = [m for m in range(n, last[n] + 1) if part[m] >= 0]
-        secao = ""
-        a, p = n, parent[n]
-        while p >= 0:
-            if re.search("tubula", names[p], re.I):
-                secao = "" if a == n else names[a]
-                break
-            a, p = p, parent[p]
-        if not secao and parent[n] >= 0 and not big[parent[n]]:
-            secao = names[parent[n]]
-        props = props_of(n)
-        linha = pick(props, "line")
+        anc = []
         p = parent[n]
-        while p >= 0 and not linha:
-            if big[p] and code[p] != code[n]:
-                linha = code[p]
+        while p >= 0:
+            anc.append(p)
             p = parent[p]
-        if not linha:
-            linha = re.sub(r"[-_.#]\d{1,3}$", "", code[n])
-        out.append({"node": n, "last": last[n], "id": code[n] or names[n], "nome": names[n], "bigrama": big[n],
-                    "linha": linha, "secao": secao, "props": props,
-                    "leaves": [{"node": m, "part": part[m], "name": names[m], "code": code[m], "props": props_of(m)} for m in leaves]})
+        if sel is not None and n not in sel and not any(a in sel for a in anc):
+            continue
+        line_node, linha, big = -1, "", ""
+        for a in anc:
+            c = code_of(objid(a), names[a])
+            if LINE.match(c):
+                line_node, linha, big = a, c, line_bigrama(c)
+                break
+        secao = names[anc[-2]] if len(anc) >= 2 else ""
+        grupo = names[anc[-3]] if len(anc) >= 3 else ""
+        pacote = ""
+        if line_node >= 0 and parent[line_node] >= 0 and parent[line_node] != anc[-1]:
+            pacote = names[parent[line_node]]
+        code = code_of(objid(n), names[n])
+        props = {"pacote": pacote, "grupo": grupo}
+        props.update(props_of(n))
+        # outras peças da linha (reduções, braçadeiras…): só os nomes, para os avisos
+        outras = []
+        if line_node >= 0:
+            if kids is None:
+                kids = {}
+                for k in range(N):
+                    if parent[k] >= 0:
+                        kids.setdefault(parent[k], []).append(k)
+            outras = [names[k] for k in kids.get(line_node, []) if k != n and part[k] >= 0]
+        out.append({"node": n, "part": part[n], "id": code or names[n], "item": item_of(code) or names[n],
+                    "nome": names[n], "linha": linha, "linhaNode": line_node, "bigrama": big, "secao": secao,
+                    "props": props, "outras": outras})
     seen = {}
     for s in out:
         k = seen.get(s["id"], 0)
@@ -221,7 +121,7 @@ def find_spools(tree, nodes=None):
     return out
 
 
-# ------------------------------------------------------------------ geometria (mm)
+# ------------------------------------------------------------------ vetores (mm)
 def sub(a, b): return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 def addv(a, b): return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 def mul(a, k): return [a[0] * k, a[1] * k, a[2] * k]
@@ -232,7 +132,7 @@ def vlen(a): return math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
 
 def unit(a):
     ln = vlen(a) or 1.0
-    return mul(a, 1 / ln)
+    return [a[0] / ln, a[1] / ln, a[2] / ln]
 
 
 def median(a):
@@ -241,47 +141,6 @@ def median(a):
     s = sorted(a)
     h = len(s) // 2
     return s[h] if len(s) % 2 else (s[h - 1] + s[h]) / 2
-
-
-PAR = math.sin(1.5 * math.pi / 180)
-
-
-def edge_chains(edges):
-    """Cadeias de segmentos (listas de vértices), quebradas onde um vértice não tem exatamente dois."""
-    adj = {}
-    ns = len(edges) // 2
-    for s in range(ns):
-        a, b = edges[2 * s], edges[2 * s + 1]
-        adj.setdefault(a, []).append((b, s))
-        adj.setdefault(b, []).append((a, s))
-    used = [False] * ns
-    chains = []
-
-    def walk(v, s0):
-        chain, s, cur = [v], s0, v
-        while True:
-            used[s] = True
-            nxt = edges[2 * s + 1] if edges[2 * s] == cur else edges[2 * s]
-            chain.append(nxt)
-            cur = nxt
-            lst = adj[cur]
-            if len(lst) != 2:
-                break
-            nx = lst[1] if lst[0][1] == s else lst[0]
-            if used[nx[1]]:
-                break
-            s = nx[1]
-        return chain
-
-    for v, lst in adj.items():
-        if len(lst) != 2:
-            for _, s in lst:
-                if not used[s]:
-                    chains.append(walk(v, s))
-    for s in range(ns):
-        if not used[s]:
-            chains.append(walk(edges[2 * s], s))
-    return chains
 
 
 def _solve3(M, r):
@@ -343,95 +202,232 @@ def fit_circle(pts):
     return {"center": center, "radius": radius, "normal": N, "rms": math.sqrt(err / n)}
 
 
-def circles_of(geom):
+# ------------------------------------------------------------------ arestas da malha
+WELD_MM = 0.02  # vértices de aresta a menos disto são o mesmo
+
+
+def edge_graph(geom):
+    """Vértices das arestas (mm, unidos) e segmentos sem repetição (cada aresta do CAD vem uma vez por face)."""
+    P, E = geom.get("pos"), geom.get("edges")
+    V, S = [], []
+    if P is None or E is None or not len(E):
+        return V, S
+    grid, remap = {}, {}
+    cell = 2 * WELD_MM
+
+    def vid(i):
+        j = remap.get(i)
+        if j is not None:
+            return j
+        p = [P[3 * i] * 1000, P[3 * i + 1] * 1000, P[3 * i + 2] * 1000]
+        k = (math.floor(p[0] / cell), math.floor(p[1] / cell), math.floor(p[2] / cell))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for q in grid.get((k[0] + dx, k[1] + dy, k[2] + dz), ()):
+                        w = V[q]
+                        if abs(w[0] - p[0]) <= WELD_MM and abs(w[1] - p[1]) <= WELD_MM and abs(w[2] - p[2]) <= WELD_MM:
+                            remap[i] = q
+                            return q
+        q = len(V)
+        V.append(p)
+        grid.setdefault(k, []).append(q)
+        remap[i] = q
+        return q
+
+    seen = set()
+    for s in range(len(E) // 2):
+        a, b = vid(int(E[2 * s])), vid(int(E[2 * s + 1]))
+        if a == b:
+            continue
+        key = (a, b) if a < b else (b, a)
+        if key in seen:
+            continue
+        seen.add(key)
+        S.append(key)
+    return V, S
+
+
+CORNER = math.cos(math.radians(55))  # uma cadeia quebra onde vira mais que isto (octógono: 45°; sextavado: 60°)
+
+
+def chains(V, S):
+    """Cadeias de segmentos: quebram onde o vértice não tem exatamente dois segmentos ou faz canto."""
+    adj = {}
+    for k, (a, b) in enumerate(S):
+        adj.setdefault(a, []).append((b, k))
+        adj.setdefault(b, []).append((a, k))
+
+    def is_break(v):
+        lst = adj[v]
+        if len(lst) != 2:
+            return True
+        d1, d2 = sub(V[v], V[lst[0][0]]), sub(V[lst[1][0]], V[v])
+        l1, l2 = vlen(d1), vlen(d2)
+        return not (l1 > 0 and l2 > 0) or dot(d1, d2) / (l1 * l2) < CORNER
+
+    used = [False] * len(S)
     out = []
-    if not geom or not geom.get("edges"):
-        return out
-    P = geom["pos"]
 
-    def V(i):
-        return [P[3 * i] * 1000, P[3 * i + 1] * 1000, P[3 * i + 2] * 1000]
+    def walk(v, k):
+        ch, cur = [v], v
+        while True:
+            used[k] = True
+            a, b = S[k]
+            nxt = b if a == cur else a
+            ch.append(nxt)
+            if nxt == v or is_break(nxt):
+                return ch
+            k2 = adj[nxt][0][1] if adj[nxt][0][1] != k else adj[nxt][1][1]
+            if used[k2]:
+                return ch
+            cur, k = nxt, k2
 
-    for ch in edge_chains(geom["edges"]):
-        pts = [V(i) for i in ch]
-        if len(pts) > 2 and ch[0] == ch[-1]:
-            pts.pop()
-        if len(pts) < 5:
+    for v in adj:
+        if is_break(v):
+            for _, k in adj[v]:
+                if not used[k]:
+                    out.append(walk(v, k))
+    for k in range(len(S)):
+        if not used[k]:
+            out.append(walk(S[k][0], k))
+    return out
+
+
+def arcs_and_lines(V, chs):
+    """Arcos de círculo (centro, eixo, raio, ângulo em graus) e trechos retos das cadeias."""
+    arcs, lines = [], []
+    for ch in chs:
+        pts = [V[i] for i in ch]
+        closed = ch[0] == ch[-1]
+        if closed:
+            pts = pts[:-1]
+        if len(pts) >= 2 and not closed:
+            a, b = pts[0], pts[-1]
+            d = sub(b, a)
+            L = vlen(d)
+            if L > 0:
+                u = mul(d, 1 / L)
+                dev = max(vlen(sub(sub(p, a), mul(u, dot(sub(p, a), u)))) for p in pts)
+                if dev <= max(0.002 * L, 0.01):
+                    lines.append({"a": a, "b": b, "d": u, "len": L})
+                    continue
+        if len(pts) < 3:
             continue
         f = fit_circle(pts)
-        if not f or not f["radius"] > 0.5 or f["rms"] > max(0.01 * f["radius"], 0.05):
+        if not f or not 0.5 <= f["radius"] <= 5000:
             continue
-        arc = sum(vlen(sub(V(ch[k]), V(ch[k - 1]))) for k in range(1, len(ch)))
-        if arc < 0.45 * math.pi * f["radius"]:
+        r, c, n = f["radius"], f["center"], f["normal"]
+        tol = max(0.05 * r, 0.02)
+        if f["rms"] > tol or max(abs(dot(sub(p, c), n)) for p in pts) > tol:
             continue
-        out.append({"c": f["center"], "r": f["radius"], "n": f["normal"]})
-    return out
+        ring = pts + [pts[0]] if closed else pts
+        ang = 0.0
+        for p, q in zip(ring[:-1], ring[1:]):
+            u, w = sub(p, c), sub(q, c)
+            ang += math.atan2(vlen(cross(u, w)), dot(u, w))
+        arcs.append({"c": c, "n": n, "r": r, "ang": math.degrees(ang)})
+    return arcs, lines
 
 
-def straight_fit(geom):
-    P = geom and geom.get("pos")
-    if P is None or len(P) < 18:
-        return None
-    n = len(P) // 3
-    pts = [[P[3 * i] * 1000, P[3 * i + 1] * 1000, P[3 * i + 2] * 1000] for i in range(n)]
-    m = [sum(p[k] for p in pts) / n for k in range(3)]
-    C = [[0.0] * 3 for _ in range(3)]
-    for p in pts:
-        d = sub(p, m)
-        for a in range(3):
-            for b in range(3):
-                C[a][b] += d[a] * d[b]
-    v = [1.0, 1.0, 1.0]
-    for _ in range(60):
-        v = unit([dot(C[0], v), dot(C[1], v), dot(C[2], v)])
-    lo, hi, rad = float("inf"), float("-inf"), []
-    for p in pts:
-        d = sub(p, m)
-        a = dot(d, v)
-        lo, hi = min(lo, a), max(hi, a)
-        rad.append(vlen(sub(d, mul(v, a))))
-    r = max(rad)
-    if not r > 0.5 or hi - lo < 2 * r:
-        return None
-    return {"a": addv(m, mul(v, lo)), "b": addv(m, mul(v, hi)), "d": v, "r": r}
+PAR = math.sin(math.radians(2))  # eixos paralelos: até 2°
 
 
-def dedupe(lst, tol):
-    out = []
-    for c in lst:
-        o = next((q for q in out if vlen(sub(q["c"], c["c"])) < tol and abs(q["r"] - c["r"]) < tol
-                  and vlen(cross(q["n"], c["n"])) < PAR), None)
-        if not o:
-            out.append(dict(c, k=1))
-        else:
-            o["c"] = mul(addv(mul(o["c"], o["k"]), c["c"]), 1 / (o["k"] + 1))
-            o["k"] += 1
-    return out
-
-
-def guess_radius(circles):
+def rings_of(arcs):
+    """Círculos completos (bordas): arcos de mesmo centro, eixo e raio somando 300° ou mais.
+    O raio é o maior dos arcos: os vértices de borda que não caem no círculo ficam dentro dele."""
     groups = []
-    for c in circles:
-        g = next((q for q in groups if abs(q["r"] - c["r"]) < max(0.02 * q["r"], 0.3)), None)
-        if g:
-            g["list"].append(c)
+    for a in sorted(arcs, key=lambda a: -a["r"]):
+        tol = max(0.02 * a["r"], 0.1)
+        for g in groups:
+            if vlen(sub(g["c"], a["c"])) < tol and abs(g["r"] - a["r"]) < 0.05 * g["r"] and vlen(cross(g["n"], a["n"])) < PAR:
+                w = g["ang"] + a["ang"]
+                g["c"] = mul(addv(mul(g["c"], g["ang"]), mul(a["c"], a["ang"])), 1 / w)
+                g["ang"] = w
+                break
         else:
-            groups.append({"r": c["r"], "list": [c]})
-    best = None
-    for g in groups:
-        g["score"] = len(dedupe(g["list"], max(0.02 * g["r"], 0.2)))
-        if not best or g["score"] > best["score"] or (g["score"] == best["score"] and g["r"] > best["r"]):
-            best = g
-    return median([c["r"] for c in best["list"]]) if best else 0.0
+            groups.append({"c": list(a["c"]), "n": unit(a["n"]), "r": a["r"], "ang": a["ang"]})
+    return [g for g in groups if g["ang"] >= 300]
 
 
-def link_stations(S, R):
-    tolP, OD = max(0.05 * R, 1), 2 * R
+# ------------------------------------------------------------------ linha de centro
+def wire_pairs(V, S_edges, St, R):
+    """A linha de centro do CAD, quando vem nas arestas: um fio que passa pelos centros das bordas do tubo.
+    -> {(i, j): vértices do fio de i até j} para as estações ligadas pelo fio sem passar por outra estação
+    (o fio diz quem é vizinho de quem)."""
+    tol = max(0.05 * R, 0.3)
+    sv = []
+    for s in St:
+        best, bd = -1, tol
+        for k, v in enumerate(V):
+            d = abs(v[0] - s["c"][0]) + abs(v[1] - s["c"][1]) + abs(v[2] - s["c"][2])
+            if d < bd:
+                best, bd = k, d
+        sv.append(best)
+    owner = {v: k for k, v in enumerate(sv) if v >= 0}
+    out = {}
+    if len(owner) < 2:
+        return out
+    adj = {}
+    for a, b in S_edges:
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    for k, v0 in enumerate(sv):
+        if v0 < 0:
+            continue
+        prev, queue = {v0: -1}, [v0]
+        qi = 0
+        while qi < len(queue) and len(prev) < 20000:
+            v = queue[qi]
+            qi += 1
+            for w in adj.get(v, ()):
+                if w in prev:
+                    continue
+                prev[w] = v
+                o = owner.get(w)
+                if o is not None and o != k:
+                    if k < o and (k, o) not in out:
+                        path, x = [], w
+                        while x != -1:
+                            path.append(x)
+                            x = prev[x]
+                        out[(k, o)] = path[::-1]
+                    continue
+                queue.append(w)
+    return out
+
+
+def wire_runs(V, path, R):
+    """Trechos retos de um caminho do fio: [(ponto, direção)] com pelo menos max(R, 2) mm."""
+    runs, k = [], 0
+    while k + 1 < len(path):
+        a = V[path[k]]
+        d = unit(sub(V[path[k + 1]], a))
+        m = k + 1
+        while m + 1 < len(path) and dot(unit(sub(V[path[m + 1]], V[path[m]])), d) > math.cos(math.radians(1)):
+            m += 1
+        if vlen(sub(V[path[m]], a)) >= max(R, 2.0):
+            runs.append((a, d))
+        k = m
+    return runs
+
+
+def link_stations(S, R, wire=None, V=None):
+    """Ligações entre estações (bordas do tubo): cada lado (0: +d, 1: -d) com a estação mais próxima, se a
+    escolha for mútua. Reta: eixos paralelos e alinhados. Curva: eixos que se cruzam (vértice K, ângulo θ,
+    tangentes T1 e T2; raio de curvatura Rb = T / tan(θ/2)).
+    Sem o fio: a curva precisa de tangentes iguais (borda nas duas pontas da curva), e uma curva cujo vértice
+    é o meio de um trecho reto é descartada (num tê, a borda do ramal e as da linha parecem uma curva).
+    Pares ligados pelo fio (wire): basta os eixos se cruzarem; com tangentes diferentes (faltou a borda do
+    começo da curva) a curva usa a menor e o resto é reta. Se nem isso (faltam bordas no meio), os cantos
+    saem dos trechos retos do próprio fio ("fio")."""
+    wire = wire or {}
+    tolP, OD = max(0.06 * R, 0.5), 2 * R
     best = [[None, None] for _ in S]
 
     def offer(i, s, cand):
         b = best[i][s]
-        if not b or cand["cost"] < b["cost"]:
+        if b is None or cand["cost"] < b["cost"]:
             best[i][s] = cand
 
     straight, mids = [], [[] for _ in S]
@@ -462,6 +458,7 @@ def link_stations(S, R):
             A, B = S[i], S[j]
             if vlen(cross(A["d"], B["d"])) < PAR:
                 continue
+            wired = (i, j) in wire
             b = dot(A["d"], B["d"])
             w0 = sub(A["c"], B["c"])
             d1, e1, den = dot(A["d"], w0), dot(B["d"], w0), 1 - b * b
@@ -470,32 +467,61 @@ def link_stations(S, R):
             if vlen(sub(Pa, Pb)) > tolP:
                 continue
             T1, T2 = abs(t), abs(u)
-            if abs(T1 - T2) > max(0.03 * max(T1, T2), tolP) or T1 < tolP:
+            if not wired and (min(T1, T2) < tolP or abs(T1 - T2) > max(0.04 * max(T1, T2), tolP)):
                 continue
             K = mul(addv(Pa, Pb), 0.5)
             vin, vout = unit(sub(K, A["c"])), unit(sub(B["c"], K))
             th = math.acos(max(-1.0, min(1.0, dot(vin, vout))))
-            if th < math.pi / 180 or th > 179 * math.pi / 180:
+            if th < math.radians(1) or th > math.radians(179):
                 continue
-            Rb = ((T1 + T2) / 2) / math.tan(th / 2)
-            if Rb < 0.4 * OD or Rb > 30 * OD:
+            T = min(T1, T2) if wired else (T1 + T2) / 2
+            Rb = T / math.tan(th / 2)
+            if Rb > (300 if wired else 30) * OD or (not wired and Rb < 0.4 * OD):
                 continue
-            if is_tee(i, K) or is_tee(j, K):
+            if not wired and (is_tee(i, K) or is_tee(j, K)):
                 continue
-            cand = {"i": i, "j": j, "si": 0 if t > 0 else 1, "sj": 0 if u > 0 else 1, "cost": Rb * th,
-                    "kind": "curva", "K": K, "Rb": Rb, "th": th}
+            O = addv(K, mul(unit(sub(vout, vin)), Rb / math.cos(th / 2)))  # centro da curva
+            cand = {"i": i, "j": j, "si": 0 if t > 0 else 1, "sj": 0 if u > 0 else 1,
+                    "cost": Rb * th + abs(T1 - T2), "reta": abs(T1 - T2),
+                    "firme": abs(T1 - T2) <= max(0.04 * max(T1, T2), tolP) and th >= math.radians(10),
+                    "kind": "curva", "K": K, "Rb": Rb, "th": th, "O": O, "pn": unit(cross(vin, vout))}
             offer(i, cand["si"], cand)
             offer(j, cand["sj"], cand)
+    # pares do fio que não viraram reta nem curva: cantos pelo fio
+    for (i, j), path in wire.items():
+        if any(best[i][s] is not None and best[i][s]["j" if best[i][s]["i"] == i else "i"] == j for s in (0, 1)):
+            continue
+        A, B = S[i], S[j]
+        if len(path) < 2:
+            continue
+        dA = A["d"] if dot(sub(V[path[1]], A["c"]), A["d"]) >= 0 else mul(A["d"], -1)
+        dB = B["d"] if dot(sub(B["c"], V[path[-2]]), B["d"]) >= 0 else mul(B["d"], -1)
+        runs = [(A["c"], dA)] + wire_runs(V, path, R) + [(B["c"], dB)]
+        merged = [runs[0]]
+        for r in runs[1:]:
+            if vlen(cross(merged[-1][1], r[1])) >= PAR:
+                merged.append(r)
+        corners = []
+        for (c1, d1), (c2, d2) in zip(merged[:-1], merged[1:]):
+            K = _intersect(c1, d1, c2, d2)
+            if K is not None:
+                corners.append(K)
+        length = sum(vlen(sub(V[q], V[p])) for p, q in zip(path[:-1], path[1:]))
+        cand = {"i": i, "j": j, "si": 0 if dot(dA, A["d"]) > 0 else 1, "sj": 0 if dot(mul(dB, -1), B["d"]) > 0 else 1,
+                "cost": length, "kind": "fio", "corners": corners}
+        offer(i, cand["si"], cand)
+        offer(j, cand["sj"], cand)
     links = []
     for i in range(len(S)):
         for s in (0, 1):
             c = best[i][s]
-            if c and c["i"] == i and best[c["j"]][c["sj"]] is c:
+            if c is not None and c["i"] == i and best[c["j"]][c["sj"]] is c:
                 links.append(c)
     return links
 
 
 def paths(S, links):
+    """Caminhos: listas de estações ligadas, com a ligação entre cada par e o lado livre de cada ponta."""
     adj = [[None, None] for _ in S]
     for l in links:
         adj[l["i"]][l["si"]] = (l["j"], l["sj"], l)
@@ -503,24 +529,24 @@ def paths(S, links):
     used = [False] * len(S)
     out = []
 
-    def walk(start, from_side):
-        st, lk, ends = [start], [], [from_side]
+    def walk(start, free):
+        st, lk, ends = [start], [], [free]
         used[start] = True
-        cur, side = start, 1 - from_side
+        cur, side = start, 1 - free
         while True:
             a = adj[cur][side]
-            if not a or used[a[0]]:
+            if a is None or used[a[0]]:
                 ends.append(side)
                 break
             lk.append(a[2])
             st.append(a[0])
             used[a[0]] = True
             cur, side = a[0], 1 - a[1]
-        return {"st": st, "lk": lk, "ends": ends}
+        return {"st": st, "lk": lk, "ends": ends, "dev": sum(l["cost"] for l in lk)}
 
     for i in range(len(S)):
         if not used[i]:
-            free = 0 if not adj[i][0] else 1 if not adj[i][1] else -1
+            free = 0 if adj[i][0] is None else 1 if adj[i][1] is None else -1
             if free >= 0:
                 out.append(walk(i, free))
     for i in range(len(S)):
@@ -529,255 +555,381 @@ def paths(S, links):
     return out
 
 
+def tube_radius(grp):
+    """Raio do tubo num grupo de anéis: o que mais se repete (mediana dos que ficam a até 0,5%); no empate,
+    o maior. Anéis
+    deformados pela triangulação (vértices fora do círculo) não puxam o valor."""
+    best, bc = 0.0, -1
+    for g in grp:
+        band = [q["r"] for q in grp if abs(q["r"] - g["r"]) <= max(0.005 * g["r"], 0.03)]
+        m = median(band)
+        if len(band) > bc or (len(band) == bc and m > best):
+            best, bc = m, len(band)
+    return best
+
+
+def tube_of(rings, V=None, S_edges=None):
+    """O tubo: entre os grupos de bordas de raio parecido (até 6%), o que forma o caminho mais comprido."""
+    best = None
+    rs = sorted(rings, key=lambda g: g["r"])
+    groups, cur = [], []
+    for g in rs:
+        if cur and g["r"] > cur[0]["r"] * 1.06:
+            groups.append(cur)
+            cur = []
+        cur.append(g)
+    if cur:
+        groups.append(cur)
+    for grp in groups:
+        R = tube_radius(grp)
+        tol = max(0.05 * R, 0.3)
+        S = []
+        for g in grp:
+            if not any(vlen(sub(s["c"], g["c"])) < tol and vlen(cross(s["d"], g["n"])) < PAR for s in S):
+                S.append({"c": g["c"], "d": g["n"], "r": g["r"]})
+        if len(S) < 2:
+            continue
+        wire = wire_pairs(V, S_edges, S, R) if V is not None else {}
+        links = link_stations(S, R, wire, V)
+        P = sorted((p for p in paths(S, links) if len(p["st"]) > 1), key=lambda p: -p["dev"])
+        if not P:
+            continue
+        if best is None or P[0]["dev"] > best["paths"][0]["dev"]:
+            best = {"R": R, "S": S, "paths": P}
+    return best
+
+
+def r1(v):
+    return math.floor(v * 10 + 0.5) / 10
+
+
 def fmt_mm(v):
-    r = round(v * 10) / 10
-    s = ("%.1f" % r).rstrip("0").rstrip(".")
+    s = "%.1f" % r1(v)
+    s = s[:-2] if s.endswith(".0") else s
     ip, _, dp = s.partition(".")
     neg = ip.startswith("-")
     ip = ip.lstrip("-")
-    ip = "{:,}".format(int(ip)).replace(",", ".")
-    return ("-" if neg else "") + ip + ("," + dp if dp else "")
+    groups = []
+    while len(ip) > 3:
+        groups.insert(0, ip[-3:])
+        ip = ip[:-3]
+    groups.insert(0, ip)
+    return ("-" if neg else "") + ".".join(groups) + ("," + dp if dp else "")
 
 
 def fmt_pt(p):
-    return "(" + "; ".join(fmt_mm(v) for v in p) + ")"
+    return "(%s)" % "; ".join(fmt_mm(v) for v in p)
 
 
-def centerline(parts, od=0):
-    avisos, circ, fits = [], [], []
-    for k, p in enumerate(parts):
-        cs = circles_of(p["geom"])
-        circ += [dict(c, part=k) for c in cs]
-        if not cs and p["geom"] and p["kind"] != "flange":
-            f = straight_fit(p["geom"])
-            if f:
-                fits.append(dict(f, part=k))
-    pipe_parts = {k for k, p in enumerate(parts) if p["kind"] == "pipe"}
-    R = od / 2
-    if not R > 0:
-        own = [c for c in circ if c["part"] in pipe_parts]
-        R = guess_radius(own or circ)
-        if not R > 0 and fits:
-            R = median([f["r"] for f in fits])
-    else:
-        g = guess_radius([c for c in circ if c["part"] in pipe_parts])
-        if g > 0 and abs(g - R) > max(0.02 * R, 0.5):
-            avisos.append("Ø externo pelas propriedades %s mm, pela geometria %s mm: usado o das propriedades." % (fmt_mm(2 * R), fmt_mm(2 * g)))
+def _intersect(c1, d1, c2, d2):
+    """Ponto médio entre os pontos mais próximos de duas retas (c + t·d)."""
+    b = dot(d1, d2)
+    w0 = sub(c1, c2)
+    d, e, den = dot(d1, w0), dot(d2, w0), 1 - b * b
+    if den < 1e-12:
+        return None
+    t, u = (b * e - d) / den, (e - b * d) / den
+    return mul(addv(addv(c1, mul(d1, t)), addv(c2, mul(d2, u))), 0.5)
 
-    def fail(msg, od_=0.0, t=0.0):
-        return {"pts": [], "od": od_, "t": t, "rD": 0, "developed": 0, "ends": [None, None], "avisos": avisos + [msg]}
 
-    if not R > 0:
-        return fail("Não foi possível achar a linha de centro: as peças não têm arestas circulares nem forma de tubo reto.", od or 0)
-    tolR, tolC = max(0.03 * R, 0.3), max(0.02 * R, 0.2)
-    rims = [c for c in circ if abs(c["r"] - R) <= tolR]
-    ts = []
-    for c in rims:
-        rin = 0
-        for q in circ:
-            if c["r"] - 0.2 > q["r"] > 0.5 * c["r"] and vlen(sub(q["c"], c["c"])) < tolC and vlen(cross(q["n"], c["n"])) < PAR:
-                rin = max(rin, q["r"])
-        if rin:
-            ts.append(c["r"] - rin)
-    t_med = median(ts) if ts else 0.0
-    S = [{"c": c["c"], "d": unit(c["n"])} for c in dedupe(rims, tolC)]
-    for f in fits:
-        if abs(f["r"] - R) <= tolR:
-            for c in (f["a"], f["b"]):
-                if not any(vlen(sub(s["c"], c)) < tolC for s in S):
-                    S.append({"c": c, "d": f["d"]})
-    if len(S) < 2:
-        return fail("Não foi possível achar a linha de centro: menos de duas bordas de tubo com o Ø externo.", 2 * R, t_med)
-    links = link_stations(S, R)
-    P = []
-    for w in paths(S, links):
-        if len(w["st"]) < 2:
-            continue
-        dev = 0.0
-        pts = [S[w["st"][0]]["c"]]
-        for l in w["lk"]:
-            dev += l["cost"]
+def polyline(S, path, R):
+    """Polilinha de cantos vivos de um caminho: pontas = centros das bordas das pontas; cada curva vira o
+    ponto de cruzamento dos eixos dos trechos vizinhos. Curvas seguidas com o mesmo centro e raio (uma curva
+    partida em duas faces) viram um canto só; ligações pelo fio trazem os próprios cantos.
+    -> (pontos, cantos [{Rb, th} ou {Rb: 0} sem raio conhecido], desenvolvido, direções das estações)"""
+    st, lk = path["st"], path["lk"]
+
+    def fwd(k):  # a ligação k vai de st[k] para st[k+1] no sentido em que foi criada?
+        return lk[k]["i"] == st[k]
+
+    def corners_of(k):
+        cs = lk[k]["corners"]
+        return cs if fwd(k) else cs[::-1]
+
+    dirs = []
+    for k, si in enumerate(st):
+        d, c = S[si]["d"], S[si]["c"]
+        if k + 1 < len(st):
+            l = lk[k]
+            ref = sub(S[st[k + 1]]["c"], c)
             if l["kind"] == "curva":
-                pts.append(l["K"])
-        pts.append(S[w["st"][-1]]["c"])
-        P.append(dict(w, dev=dev, pts=pts))
-    P.sort(key=lambda w: -w["dev"])
-    if not P:
-        return fail("As bordas de tubo encontradas não se ligam numa linha (verifique a geometria das peças).", 2 * R, t_med)
-    main = P[0]
-    for o in P[1:]:
-        avisos.append("Ramal ou trecho à parte de %s mm a partir de %s não entra no isométrico (o isométrico é uma linha só)."
-                      % (fmt_mm(o["dev"]), fmt_pt(S[o["st"][0]]["c"])))
-    pts = [list(p) for p in main["pts"]]
-    end_info = []
-    for e in (0, 1):
-        si = main["st"][0] if e == 0 else main["st"][-1]
-        side = main["ends"][e]
-        c = S[si]["c"]
-        o = S[si]["d"] if side == 0 else mul(S[si]["d"], -1)
-        ext, who = 0.0, -1
-        lim, rlim = max(8 * R, 100), 1.5 * R
-        for k, p in enumerate(parts):
-            Q = p["geom"] and p["geom"].get("pos")
-            if Q is None:
-                continue
-            for i in range(0, len(Q), 3):
-                v = [Q[i] * 1000 - c[0], Q[i + 1] * 1000 - c[1], Q[i + 2] * 1000 - c[2]]
-                a = dot(v, o)
-                if a <= ext or a > lim:
-                    continue
-                if vlen(sub(v, mul(o, a))) > rlim:
-                    continue
-                ext, who = a, k
-        if ext > 0.5:
-            q = addv(c, mul(o, ext))
-            if e == 0:
-                pts[0] = q
+                ref = sub(l["K"], c)
+            elif l["kind"] == "fio" and l["corners"]:
+                ref = sub(corners_of(k)[0], c)
+        else:
+            l = lk[k - 1]
+            ref = sub(c, S[st[k - 1]]["c"])
+            if l["kind"] == "curva":
+                ref = sub(c, l["K"])
+            elif l["kind"] == "fio" and l["corners"]:
+                ref = sub(c, corners_of(k - 1)[-1])
+        dirs.append(d if dot(d, ref) >= 0 else mul(d, -1))
+    pts = [S[st[0]]["c"]]
+    corners, dev = [], 0.0
+    k = 0
+    while k < len(lk):
+        l = lk[k]
+        dev += l["cost"]
+        if l["kind"] == "reta":
+            k += 1
+            continue
+        if l["kind"] == "fio":
+            for K in corners_of(k):
+                pts.append(K)
+                corners.append({"Rb": 0, "th": 0})
+            k += 1
+            continue
+        # curva (e as seguintes do mesmo centro e raio)
+        m = k
+        while m + 1 < len(lk) and lk[m + 1]["kind"] == "curva":
+            p, q = lk[m], lk[m + 1]
+            if vlen(sub(p["O"], q["O"])) < max(0.1 * R, 1.0) and abs(p["Rb"] - q["Rb"]) < 0.03 * q["Rb"] \
+                    and vlen(cross(p["pn"], q["pn"])) < PAR:
+                m += 1
+                dev += q["cost"]
             else:
-                pts[-1] = q
-        if who < 0:
-            best_d = float("inf")
-            for k, p in enumerate(parts):
-                Q = p["geom"] and p["geom"].get("pos")
-                if Q is None:
-                    continue
-                for i in range(0, len(Q), 3):
-                    d = vlen([Q[i] * 1000 - c[0], Q[i + 1] * 1000 - c[1], Q[i + 2] * 1000 - c[2]])
-                    if d < best_d and (p["kind"] != "pipe" or d < best_d - 1):
-                        best_d, who = d, k
-            if best_d > max(2 * R, 5):
-                who = -1
-        end_info.append({"part": who, "ext": ext})
-    bends = [l for l in main["lk"] if l["kind"] == "curva"]
-    rs = [l["Rb"] / (2 * R) for l in bends]
+                break
+        i, j = st[k], st[m + 1]
+        K = _intersect(S[i]["c"], dirs[k], S[j]["c"], dirs[m + 1]) if m > k else lk[k]["K"]
+        if K is None:
+            K = lk[k]["K"]
+        pts.append(K)
+        th = sum(lk[x]["th"] for x in range(k, m + 1))
+        corners.append({"Rb": median([lk[x]["Rb"] for x in range(k, m + 1)]), "th": th,
+                        "firme": any(lk[x]["firme"] for x in range(k, m + 1)) or (m > k and th >= math.radians(10))})
+        k = m + 1
+    pts.append(S[st[-1]]["c"])
+    return pts, corners, dev, dirs
+
+
+def _seg_dist(p, a, b):
+    ab = sub(b, a)
+    L2 = dot(ab, ab)
+    t = 0 if L2 == 0 else max(0.0, min(1.0, dot(sub(p, a), ab) / L2))
+    return vlen(sub(p, addv(a, mul(ab, t))))
+
+
+def end_info(P, lines, pts, e, c, o, R, back):
+    """O que há na ponta (centro c da borda, direção de saída o): a conexão (vértices mais largos que o tubo
+    em volta da ponta), quanto ela avança além da borda, o Ø máximo, se tem sextavado, e o tipo estimado.
+    back: até onde olhar para trás (o começo da curva vizinha), para não pegar a própria curva."""
+    OD = 2 * R
+    reach, rad = max(4 * OD, 60.0), max(5 * R + 10, 3 * OD)
+    back = min(reach, max(back, 0.0))
+    legs = list(zip(pts[:-1], pts[1:]))
+    own = 0 if e == 0 else len(legs) - 1
+    ahead, behind, rmax = 0.0, 0.0, 0.0
+    for p in P:
+        v = sub(p, c)
+        a = dot(v, o)
+        if a < -back or a > reach:
+            continue
+        rr = vlen(sub(v, mul(o, a)))
+        if rr > rad:
+            continue
+        # vértice de outro trecho do próprio tubo: fora
+        if a < 0 and any(_seg_dist(p, x, y) < 1.3 * R for k, (x, y) in enumerate(legs) if k != own):
+            continue
+        if a > ahead and a > 0.05:
+            ahead = a
+        if rr > 1.2 * R:
+            rmax = max(rmax, rr)
+            if a < 0:
+                behind = max(behind, -a)
+    hexa = 0.0
+    apothems = []
+    for ln in lines:
+        if abs(dot(ln["d"], o)) > 0.05:
+            continue
+        m = mul(addv(ln["a"], ln["b"]), 0.5)
+        v = sub(m, c)
+        a = dot(v, o)
+        if a < -back or a > reach:
+            continue
+        ap = vlen(sub(v, mul(o, a)))
+        if R * 1.1 < ap < rad and abs(ln["len"] - 2 * ap / math.sqrt(3)) < 0.2 * ap:
+            apothems.append(ap)
+    for ap in apothems:
+        if sum(1 for q in apothems if abs(q - ap) < 0.03 * ap) >= 4:
+            hexa = max(hexa, 2 * ap)
+    tipo, nota = "", ""
+    if rmax > 1.2 * R:
+        if hexa:
+            tipo = "bra"
+            nota = "conector com porca sextavada (sextavado %s mm, Ø máx. %s mm): tipo estimado brasagem" % (
+                fmt_mm(hexa), fmt_mm(2 * rmax))
+        elif 2 * rmax >= 1.6 * OD:
+            if ahead <= max(0.35 * OD, 3.0) and behind > ahead:
+                tipo = "flSO"
+                nota = "flange (Ø %s mm) com o tubo entrando nele: tipo estimado sobreposto (SO)" % fmt_mm(2 * rmax)
+            else:
+                tipo = "flWN"
+                nota = "flange (Ø %s mm): tipo estimado de pescoço (WN)" % fmt_mm(2 * rmax)
+        else:
+            nota = "conexão não identificada (Ø máx. %s mm)" % fmt_mm(2 * rmax)
+    face = addv(c, mul(o, ahead)) if rmax > 1.2 * R else list(c)
+    return {"conn": tipo, "nota": nota, "diametro": 2 * rmax if rmax > 1.2 * R else 0, "sextavado": hexa,
+            "avanco": ahead if rmax > 1.2 * R else 0, "face": face}
+
+
+def centerline(geom, box=None):
+    """Linha de centro de um spool (uma peça) pela malha. geom: {pos (m), edges}; box: caixa envolvente
+    [x0, y0, z0, x1, y1, z1] em metros (opcional; sem ela, a da malha).
+    -> {pts [mm], od, rD, developed, bends, ends [{c, d, conn, nota, …}], avisos}"""
+    avisos = []
+    empty = {"pts": [], "od": 0, "rD": 0, "developed": 0, "bends": [], "ends": [None, None], "avisos": avisos}
+    if not geom or geom.get("pos") is None:
+        avisos.append("Peça sem geometria legível.")
+        return empty
+    V, S = edge_graph(geom)
+    arcs, lines = arcs_and_lines(V, chains(V, S))
+    tube = tube_of(rings_of(arcs), V, S)
+    if not tube:
+        avisos.append("Não foi possível achar a linha de centro: a peça não tem bordas circulares de tubo ligadas.")
+        return empty
+    R, St, P = tube["R"], tube["S"], tube["paths"]
+    main = P[0]
+    pts, corners, dev, dirs = polyline(St, main, R)
+    bends = [b for b in corners if b["Rb"] > 0]
+    for o in P[1:]:
+        if o["dev"] >= 2 * R:
+            avisos.append("Ramal ou trecho fora da linha principal: %s mm a partir de %s (só a linha principal entra no isométrico)."
+                          % (fmt_mm(o["dev"]), fmt_pt(St[o["st"][0]]["c"])))
+    Pall = geom["pos"]
+    PP = [[Pall[i] * 1000, Pall[i + 1] * 1000, Pall[i + 2] * 1000] for i in range(0, len(Pall), 3)]
+    ends = []
+    for e in (0, 1):
+        k = 0 if e == 0 else len(main["st"]) - 1
+        c = St[main["st"][k]]["c"]
+        o = mul(dirs[k], -1) if e == 0 else dirs[k]
+        # até o começo da curva vizinha (ponto de tangência), ou a outra ponta
+        nb = pts[1] if e == 0 else pts[-2]
+        back = vlen(sub(nb, c))
+        if len(pts) > 2:
+            b = corners[0] if e == 0 else corners[-1]
+            back -= b["Rb"] * math.tan(b["th"] / 2) if b["Rb"] > 0 else 3 * R
+        info = end_info(PP, lines, pts, e, c, o, R, back - 0.5)
+        info.update({"c": c, "d": o})
+        ends.append(info)
+    # rD: raio de curvatura ÷ Ø externo
+    # (só as curvas firmes: tangentes iguais e 10° ou mais; nas outras o raio é mal definido)
+    rs = [b["Rb"] / (2 * R) for b in bends if b["firme"]] or [b["Rb"] / (2 * R) for b in bends]
     rD = median(rs) if rs else 0
-    if len(rs) > 1 and max(rs) - min(rs) > 0.05 * rD:
-        vals = []
-        for x in rs:
-            s = fmt_mm(x * 2 * R)
-            if s not in vals:
-                vals.append(s)
-        avisos.append("Curvas com raios diferentes (%s mm): usado o raio mediano %s mm." % (", ".join(vals), fmt_mm(rD * 2 * R)))
-    developed = main["dev"] + end_info[0]["ext"] + end_info[1]["ext"]
-    return {"pts": pts, "od": 2 * R, "t": t_med, "rD": rD, "developed": developed, "ends": end_info, "avisos": avisos}
+    if len(rs) > 1 and max(rs) - min(rs) > 0.08 * rD:
+        avisos.append("Curvas com raios diferentes (%s mm): usado o raio mediano %s mm." % (
+            ", ".join(sorted({fmt_mm(x * 2 * R) for x in rs}, key=lambda s: float(s.replace(".", "").replace(",", ".")))),
+            fmt_mm(rD * 2 * R)))
+    # caixa envolvente: o tubo (polilinha ± raio, conexões até a face) tem de cobrir a peça
+    if box is None:
+        box = [min(Pall[0::3]), min(Pall[1::3]), min(Pall[2::3]), max(Pall[0::3]), max(Pall[1::3]), max(Pall[2::3])]
+    lo, hi = [float("inf")] * 3, [float("-inf")] * 3
+    for p in pts + [en["face"] for en in ends]:
+        for a in range(3):
+            lo[a] = min(lo[a], p[a])
+            hi[a] = max(hi[a], p[a])
+    folga = 0.0
+    for en in ends:
+        folga = max(folga, en["diametro"] / 2)
+    folga = max(folga, R) + max(0.5 * R, 5.0)
+    falta = []
+    for a, eixo in enumerate("XYZ"):
+        b0, b1 = box[a] * 1000, box[3 + a] * 1000
+        if lo[a] - b0 > folga or b1 - hi[a] > folga:
+            falta.append("%s %s..%s (peça %s..%s)" % (eixo, fmt_mm(lo[a]), fmt_mm(hi[a]), fmt_mm(b0), fmt_mm(b1)))
+    if falta:
+        avisos.append("A linha de centro não cobre a peça toda (caixa envolvente): %s. Confira no modelo." % "; ".join(falta))
+    return {"pts": pts, "od": 2 * R, "rD": rD, "developed": dev, "bends": bends, "ends": ends, "avisos": avisos}
 
 
-# ------------------------------------------------------------------ isométrico
+# ------------------------------------------------------------------ isométrico (formato do Vladimir, v4)
 def rnd(v, d):
-    r = round(v * 10 ** d) / 10 ** d
-    if r == 0:
-        r = 0
-    return int(r) if float(r).is_integer() else r
+    """Arredonda como Math.round do JS (meio para cima), para os dois lados darem o mesmo arquivo."""
+    k = 10 ** d
+    r = math.floor(v * k + 0.5) / k
+    return 0 if r == 0 else r
 
 
 def blank_end(balao):
     return {"balao": balao, "tag": "", "bra": False, "coords": True, "conn": {"tipo": "", "lib": "", "p": {}}}
 
 
-def bom_of(leaves):
-    rows = {}
-    for l in leaves:
-        desc0 = pick(l["props"], "desc") or " - ".join(l["name"].split(" - ")[1:]) or l["name"]
-        mat, sec = pick(l["props"], "material"), pick(l["props"], "section")
-        desc = " ".join(x for x in (desc0, sec if sec and sec not in desc0 else "", mat if mat and mat not in desc0 else "") if x)
-        ref = pick(l["props"], "ref")
-        key = (desc, ref)
-        r = rows.get(key)
-        if not r:
-            r = rows[key] = {"desc": desc, "ref": ref, "nd": "", "n": 0, "m": 0.0, "pipe": kind_of(desc0) == "pipe"}
-        r["n"] += 1
-        r["m"] += length_m(pick(l["props"], "length"))
-        if not r["nd"]:
-            dn = re.search(r"\bDN\s*(\d+)", desc + " " + sec, re.I)
-            od = size_from_props(l["props"])["od"]
-            r["nd"] = dn.group(1) if dn else str(rnd(od, 1)) if od else ""
-    return [{"item": str(i + 1), "desc": r["desc"].upper(), "nd": r["nd"], "ref": r["ref"],
-             "len": "%.3f M" % r["m"] if r["pipe"] and r["m"] > 0 else str(r["n"])} for i, r in enumerate(rows.values())]
+CONN_DESC = {"bra": "CONECTOR COM PORCA (BRASAGEM)", "flSO": "FLANGE SOBREPOSTO", "flWN": "FLANGE DE PESCOÇO"}
 
 
-def spool_record(spool, geoms, modelo="", assinatura="", gerado=None):
+def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
+    """Um spool (de find_spools) + a geometria da peça -> registro do pacote."""
     gerado = gerado or datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-    avisos = []
-    parts = []
-    for k, l in enumerate(spool["leaves"]):
-        desc = pick(l["props"], "desc") or l["name"]
-        parts.append({"geom": geoms[k] if k < len(geoms) else None, "desc": desc, "kind": kind_of(desc), "leaf": l})
-    missing = sum(1 for p in parts if not p["geom"])
-    if missing:
-        avisos.append("%d de %d peça(s) sem geometria legível." % (missing, len(parts)))
-    size = size_from_props(spool["props"])
-    if not size["od"]:
-        for p in [q for q in parts if q["kind"] == "pipe"] + parts:
-            s = size_from_props(p["leaf"]["props"])
-            if s["od"]:
-                size = s
-                break
-    cl = centerline(parts, size["od"])
-    avisos += cl["avisos"]
-    od = size["od"] or cl["od"]
-    t = size["t"] or cl["t"]
-    if size["t"] and cl["t"] and abs(size["t"] - cl["t"]) > 0.3:
-        avisos.append("Espessura pelas propriedades %s mm, pela geometria %s mm." % (fmt_mm(size["t"]), fmt_mm(cl["t"])))
-    kinds = {p["kind"] for p in parts}
-    if "reducer" in kinds:
-        avisos.append("O spool tem redução: o isométrico usa um diâmetro só.")
-    if "tee" in kinds and not any(a.startswith("Ramal") for a in cl["avisos"]):
-        avisos.append("O spool tem tê: confira se o ramal precisa de um isométrico próprio.")
-    material = pick(spool["props"], "material") or next((pick(p["leaf"]["props"], "material") for p in parts
-                                                          if p["kind"] == "pipe" and pick(p["leaf"]["props"], "material")), "")
-    pts = cl["pts"]
+    cl = centerline(geom, box)
+    avisos = list(cl["avisos"])
+    for o in spool.get("outras", []):
+        if re.search(r"REDUC|\bTEE\b|\bT[ÊE]\b|FLANGE|ELBOW|CURVA", o, re.I):
+            avisos.append("Peça separada na mesma linha: %s (não entra no isométrico)." % o)
+    pts, od = cl["pts"], cl["od"]
     ends = {"ini": blank_end("1"), "fim": blank_end("2")}
+    pontas = []
     for e, w in enumerate(("ini", "fim")):
-        info = cl["ends"][e]
-        k = info["part"] if info else -1
-        if k is None or k < 0:
+        en = cl["ends"][e]
+        if not en:
             continue
-        c = conn_of(parts[k]["desc"])
-        ends[w]["conn"]["tipo"] = c["tipo"]
-        ends[w]["tag"] = parts[k]["leaf"]["code"] if parts[k]["leaf"]["code"] != spool["id"] else ""
-        if c["tipo"] == "bra":
-            ends[w]["bra"] = True
-        if c.get("aviso"):
-            avisos.append("Ponta %s: %s." % ("inicial" if e == 0 else "final", c["aviso"]))
-    props = dict(spool["props"])
-    if material and not pick(props, "material"):
-        props["Material"] = material
-    sp = spool["props"]
+        ends[w]["conn"]["tipo"] = en["conn"]
+        ends[w]["bra"] = en["conn"] == "bra"
+        if en["nota"]:
+            avisos.append("Ponta %s: %s (estimado pela geometria; confira)." % ("inicial" if e == 0 else "final", en["nota"]))
+        pontas.append({"ponto": [rnd(v, 1) for v in en["c"]], "direcao": [rnd(v, 4) for v in en["d"]],
+                       "face": [rnd(v, 1) for v in en["face"]],
+                       "conexao": {"tipo": en["conn"], "diametro": rnd(en["diametro"], 1), "avanco": rnd(en["avanco"], 1),
+                                   "sextavado": rnd(en["sextavado"], 1)}})
+    bom = []
+    if od:
+        bom.append({"item": "1", "desc": "TUBO OD%s" % fmt_mm(od).replace(".", ""), "nd": "", "ref": "",
+                    "len": "%.3f M" % rnd(cl["developed"] / 1000, 3)})
+        conns = {}
+        for en in cl["ends"]:
+            if en and en["conn"]:
+                k = CONN_DESC.get(en["conn"], en["conn"]) + " OD%s" % fmt_mm(od).replace(".", "")
+                conns[k] = conns.get(k, 0) + 1
+        for k, n in conns.items():
+            bom.append({"item": str(len(bom) + 1), "desc": k + " (PELA GEOMETRIA)", "nd": "", "ref": "", "len": str(n)})
+    linha = spool["linha"]
     iso = {
-        "header": {"item": spool["id"], "issue": pick(sp, "rev"), "line": spool["linha"], "idno": "", "wp": pick(sp, "wp"),
-                   "tp": pick(sp, "tp"), "cat": "", "partName": spool["nome"], "partIssue": "", "date": "",
-                   "paint": pick(sp, "paint"), "insul": pick(sp, "insul"), "program": "", "serial": "", "serialIssue": "",
-                   "obs": "", "bendAlert": False},
-        "bom": bom_of(spool["leaves"]),
-        "od": rnd(od or 0, 2), "rD": rnd(cl["rD"], 3) if cl["rD"] else 2.5, "lmin": "",
-        "start": {"x": rnd(pts[0][0] / 1000, 4), "y": rnd(pts[0][1] / 1000, 4), "z": rnd(pts[0][2] / 1000, 4)} if pts else {"x": "", "y": "", "z": ""},
-        "segs": [{"src": "pt", "x": rnd(p[0], 1), "y": rnd(p[1], 1), "z": rnd(p[2], 1)} for p in pts[1:]] if len(pts) > 1
-        else [{"src": "lg", "len": "", "ang": "", "to": ""}],
+        "header": {"item": spool["item"], "issue": "", "line": linha, "idno": re.sub(r"^LPR-", "", linha, flags=re.I),
+                   "wp": "", "tp": "", "cat": "", "partName": spool["nome"], "partIssue": "", "date": "", "paint": "",
+                   "insul": "", "program": "", "serial": "", "serialIssue": "", "obs": "", "bendAlert": False},
+        "bom": bom,
+        "od": rnd(od, 1),
+        "rD": rnd(cl["rD"], 2) if cl["rD"] else 2.5,
+        "lmin": "",
+        "start": {"x": rnd(pts[0][0] / 1000, 4), "y": rnd(pts[0][1] / 1000, 4), "z": rnd(pts[0][2] / 1000, 4)}
+        if pts else {"x": "", "y": "", "z": ""},
+        "segs": [{"src": "pt", "x": rnd(p[0], 1), "y": rnd(p[1], 1), "z": rnd(p[2], 1)} for p in pts[1:]]
+        if len(pts) > 1 else [{"src": "lg", "len": "", "ang": "", "to": ""}],
         "ends": ends,
         "opts": {"bendLabels": True, "legDims": True, "hatch": True, "ptNums": False, "ptCoords": False, "bendZ": True},
         "v": 4,
-        "origem": {"spool": spool["id"], "modelo": modelo, "gerado": gerado, "espessura": rnd(t, 2) if t else "",
-                   "material": material, "desenvolvido": rnd(cl["developed"] or 0, 1)},
+        "origem": {"spool": spool["id"], "modelo": modelo, "gerado": gerado, "desenvolvido": rnd(cl["developed"], 1),
+                   "curvas": [{"raio": rnd(b["Rb"], 1), "angulo": rnd(math.degrees(b["th"]), 1)} for b in cl["bends"]],
+                   "pontas": pontas},
     }
-    return {"id": spool["id"], "nome": spool["nome"], "linha": spool["linha"], "bigrama": spool["bigrama"], "secao": spool["secao"],
-            "modelo": modelo, "pvs": {"assinatura": assinatura, "nos": [spool["node"]] + [l["node"] for l in spool["leaves"]], "nomes": [spool["nome"]]},
-            "props": props, "avisos": avisos, "iso": iso}
+    return {"id": spool["id"], "nome": spool["nome"], "linha": linha, "bigrama": spool["bigrama"], "secao": spool["secao"],
+            "modelo": modelo, "pvs": {"assinatura": assinatura, "nos": [spool["node"]], "nomes": [spool["nome"]]},
+            "props": dict(spool["props"]), "avisos": avisos, "iso": iso}
 
 
 def spools_package(records, modelo="", programa="Visualizador PVS " + VERSION, gerado=None):
     gerado = gerado or datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-    return {"formato": SPOOL_FORMAT, "versao": SPOOL_VERSION, "origem": {"modelo": modelo, "gerado": gerado, "programa": programa}, "spools": records}
+    return {"formato": SPOOL_FORMAT, "versao": SPOOL_VERSION, "origem": {"modelo": modelo, "gerado": gerado, "programa": programa},
+            "spools": records}
 
 
 # ------------------------------------------------------------------ modelo em disco
 def model_tree(pvs_path):
-    """Árvore no mesmo formato e ordem do visualizador (buildTree de viewer/lib/pvs.js)."""
+    """Árvore no mesmo formato e ordem do visualizador (buildTree de viewer/lib/pvs.js), com as caixas."""
     from build import flatten_tree
     p = PVS(pvs_path)
     comps = p.components
     roots = p.roots()
     root = roots[0] if roots else len(comps) - 1
-    names, parents, part_of, ends, shapes, node_comp, _ = flatten_tree(comps, root)
+    names, parents, part_of, ends, shapes, node_comp, part_comp = flatten_tree(comps, root)
     p0, running = [0] * len(names), 0
     for n in range(len(names)):
         p0[n] = running
@@ -794,7 +946,8 @@ def model_tree(pvs_path):
                 vals.append(v)
             kv += [key_ix[k], val_ix[v]]
         start.append(len(kv) // 2)
-    return {"names": names, "parent": parents, "part": part_of, "p0": p0, "p1": ends, "shapes": shapes,
+    boxes = [comps[ci].get("bbox") for ci in part_comp]
+    return {"names": names, "parent": parents, "part": part_of, "p0": p0, "p1": ends, "shapes": shapes, "boxes": boxes,
             "props": {"keys": keys, "vals": vals, "start": start, "kv": kv}}
 
 
@@ -829,102 +982,113 @@ class OLFiles:
 
 
 def part_geometry(path):
-    """{pos (m, lista plana), edges (índices em pos)} de um .ol: faces + arestas, vértices das arestas unidos."""
+    """{pos (m, lista plana), edges (índices em pos)} de um .ol: vértices das faces e das arestas."""
     from ol import load_ol
     mesh, _ = load_ol(path, with_edges=True)
     pos = []
     for (_, _), (ps, _, _) in mesh.groups.items():
         for a in ps:
             pos.extend(a.reshape(-1).tolist())
-    edges, ix = [], {}
+    edges = []
     for _, (pts, segs) in (mesh.edges or {}).items():
-        local = []
-        for p in pts.tolist():
-            key = (round(p[0] * 1e5), round(p[1] * 1e5), round(p[2] * 1e5))
-            i = ix.get(key)
-            if i is None:
-                i = ix[key] = len(pos) // 3
-                pos.extend(p)
-            local.append(i)
-        for a, b in segs.tolist():
-            if local[a] != local[b]:
-                edges += [local[a], local[b]]
+        base = len(pos) // 3
+        pos.extend(pts.reshape(-1).tolist())
+        edges.extend((segs.reshape(-1) + base).tolist())
     return {"pos": pos, "edges": edges}
 
 
-def export(pvs_path, out_path=None, filtro="", log=print):
+def _one(args):
+    spool, path, name, sig, gerado, box = args
+    g, err = None, ""
+    if path:
+        try:
+            g = part_geometry(path)
+        except Exception as e:  # peça ilegível: segue sem ela (vai para os avisos)
+            err = "%s: %s" % (os.path.basename(path), e)
+    rec = spool_record(spool, g, modelo=name, assinatura=sig, gerado=gerado, box=box)
+    if not path:
+        rec["avisos"].insert(0, "Arquivo .ol da peça não encontrado.")
+    elif err:
+        rec["avisos"].insert(0, "Arquivo .ol ilegível (%s)." % err)
+    return rec
+
+
+def export(pvs_path, out_path=None, filtro="", processos=None, log=print):
     tree = model_tree(pvs_path)
     name = os.path.basename(pvs_path)
     sig = signature(name, tree["shapes"])
-    spools = [s for s in find_spools(tree) if not filtro or filtro.lower() in s["id"].lower()]
+    spools = [s for s in find_spools(tree) if not filtro or filtro.lower() in (s["id"] + " " + s["linha"]).lower()]
     files = OLFiles(os.path.dirname(os.path.abspath(pvs_path)))
     gerado = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    jobs = [(s, files.find(tree["shapes"][s["part"]]), name, sig, gerado, tree["boxes"][s["part"]]) for s in spools]
+    for s in spools:  # a lista de outras peças só serve para os avisos
+        s["outras"] = s.get("outras", [])
+    processos = processos or max(1, (os.cpu_count() or 2) - 1)
     recs = []
-    for k, s in enumerate(spools):
-        geoms = []
-        for l in s["leaves"]:
-            f = files.find(tree["shapes"][l["part"]])
-            g = None
-            if f:
-                try:
-                    g = part_geometry(f)
-                except Exception as e:  # peça ilegível: segue sem ela (vai para os avisos)
-                    log("  %s: %s" % (f, e))
-            geoms.append(g)
-        recs.append(spool_record(s, geoms, modelo=name, assinatura=sig, gerado=gerado))
-        if (k + 1) % 25 == 0 or k + 1 == len(spools):
-            log("spools: %d/%d" % (k + 1, len(spools)))
+    if processos > 1 and len(jobs) > 50:
+        from multiprocessing import Pool
+        with Pool(processos) as pool:
+            for k, rec in enumerate(pool.imap(_one, jobs, chunksize=16)):
+                recs.append(rec)
+                if (k + 1) % 500 == 0 or k + 1 == len(jobs):
+                    log("spools: %d/%d" % (k + 1, len(jobs)))
+    else:
+        for k, j in enumerate(jobs):
+            recs.append(_one(j))
+            if (k + 1) % 100 == 0 or k + 1 == len(jobs):
+                log("spools: %d/%d" % (k + 1, len(jobs)))
     pk = spools_package(recs, modelo=name, gerado=gerado)
     out_path = out_path or os.path.join(os.path.dirname(os.path.abspath(pvs_path)), "spools-%s.json" % re.sub(r"\.pvs$", "", name, flags=re.I))
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(pk, f, ensure_ascii=False, indent=1)
-    warn = sum(1 for r in recs if r["avisos"])
-    log("%d spool(s) em %s (%d com avisos)" % (len(recs), out_path, warn))
+    # para conferir: avisos além das notas de conexão estimada das pontas
+    warn = sum(1 for r in recs if any(not a.startswith("Ponta ") for a in r["avisos"]))
+    log("%d spool(s) em %s (%d para conferir: veja os avisos)" % (len(recs), out_path, warn))
     return pk
 
 
 def inspect(pvs_path, filtro="", n=30, log=print):
-    """Mostra como a tubulação está no modelo: caminho na árvore, código, propriedades e peças."""
+    """Mostra os spools na árvore: caminho, linha, pacote, seção, propriedades e as outras peças da linha."""
     tree = model_tree(pvs_path)
     names, parent = tree["names"], tree["parent"]
-    spools = [s for s in find_spools(tree) if not filtro or filtro.lower() in s["id"].lower()]
-    log("%d nós, %d peças; %d spool(s) com código de tubulação (XX5…)%s" % (
-        len(names), len(tree["shapes"]), len(spools), " contendo '%s'" % filtro if filtro else ""))
-    by_big = {}
+    spools = [s for s in find_spools(tree) if not filtro or filtro.lower() in (s["id"] + " " + s["linha"]).lower()]
+    log("%d nós, %d peças; %d spool(s)%s" % (len(names), len(tree["shapes"]), len(spools),
+                                              " contendo '%s'" % filtro if filtro else ""))
+    count = {}
     for s in spools:
-        by_big[s["bigrama"]] = by_big.get(s["bigrama"], 0) + 1
-    log("por bigrama: " + ", ".join("%s %d" % kv for kv in sorted(by_big.items())))
-    tub = [i for i, nm in enumerate(names) if re.search("tubula", nm, re.I)]
-    for i in tub[:5]:
-        kids = [k for k in range(len(names)) if parent[k] == i]
-        log("'%s' (nó %d): %d filhos: %s" % (names[i], i, len(kids), ", ".join(names[k] for k in kids[:15])))
+        count[s["secao"]] = count.get(s["secao"], 0) + 1
+    log("por seção: " + ", ".join("%s %d" % kv for kv in sorted(count.items())))
+    big = {}
+    for s in spools:
+        big[s["bigrama"]] = big.get(s["bigrama"], 0) + 1
+    log("por bigrama: " + ", ".join("%s %d" % kv for kv in sorted(big.items(), key=lambda kv: -kv[1])))
     for s in spools[:n]:
         path = []
         p = parent[s["node"]]
         while p >= 0:
             path.append(names[p])
             p = parent[p]
-        log("\n== %s  (nó %d; linha %s; seção %s)\n   caminho: %s" % (s["nome"], s["node"], s["linha"], s["secao"] or "-", " / ".join(reversed(path))))
+        log("\n== %s  (nó %d; linha %s; seção %s)\n   caminho: %s\n   arquivo: %s" % (
+            s["nome"], s["node"], s["linha"] or "-", s["secao"] or "-", " / ".join(reversed(path)), tree["shapes"][s["part"]]))
         for k, v in s["props"].items():
             log("   %s = %s" % (k, v))
-        for l in s["leaves"][:12]:
-            log("   - peça %s [%s]: %s" % (l["name"], tree["shapes"][l["part"]], "; ".join("%s=%s" % kv for kv in l["props"].items())))
-        if len(s["leaves"]) > 12:
-            log("   … e mais %d peça(s)" % (len(s["leaves"]) - 12))
+        for o in s["outras"]:
+            log("   - na linha: %s" % o)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Spools de tubulação de um modelo .pvs no formato do isométrico")
     ap.add_argument("pvs")
     ap.add_argument("-o", "--saida", help="arquivo .json (padrão: spools-<modelo>.json ao lado do .pvs)")
-    ap.add_argument("--filtro", default="", help="só spools cujo código contém este texto")
+    ap.add_argument("--filtro", default="", help="só spools cujo código ou linha contém este texto")
     ap.add_argument("--inspecionar", action="store_true", help="mostra a árvore e as propriedades em vez de exportar")
     ap.add_argument("-n", type=int, default=30, help="quantos spools mostrar ao inspecionar")
+    ap.add_argument("--processos", type=int, default=0, help="processos em paralelo (padrão: núcleos - 1)")
     a = ap.parse_args(argv)
     if a.inspecionar:
         inspect(a.pvs, a.filtro, a.n)
     else:
-        export(a.pvs, a.saida, a.filtro)
+        export(a.pvs, a.saida, a.filtro, a.processos or None)
 
 
 if __name__ == "__main__":

@@ -138,10 +138,9 @@ class Tree(unittest.TestCase):
 
 
 # ------------------------------------------------------------ spools (os mesmos casos de desktop/test/spools.test.js)
-NR = 24
-R_, T_ = 0.03015, 0.0039  # Ø 60,3 x 3,9 mm
-
-
+# Como nos .ol: vértices da superfície e arestas do CAD (bordas circulares nas pontas dos trechos retos,
+# costura do cilindro, cada aresta repetida com vértices próprios) e, opcionalmente, o fio (linha de centro).
+# Em mm aqui; a malha sai em metros.
 def _frame(d):
     t = [1, 0, 0] if abs(d[0]) < 0.9 else [0, 1, 0]
     u = SP.unit(SP.cross(d, t))
@@ -149,153 +148,228 @@ def _frame(d):
 
 
 class _Mesh:
-    def __init__(self):
-        self.pos, self.edges = [], []
+    def __init__(self, dup=True):
+        self.pos, self.edges, self.dup = [], [], dup
 
-    def ring(self, c, d, r, edge):
+    def pt(self, p):
+        self.pos += list(p)
+        return len(self.pos) // 3 - 1
+
+    def edge(self, a, b):
+        for _ in range(2 if self.dup else 1):
+            i, j = self.pt(a), self.pt(b)
+            self.edges += [i, j]
+
+    def circle(self, c, d, r, n):
         u, w = _frame(d)
-        b = len(self.pos) // 3
-        for k in range(NR):
-            a = 2 * math.pi * k / NR
-            self.pos += SP.addv(c, SP.addv(SP.mul(u, r * math.cos(a)), SP.mul(w, r * math.sin(a))))
+        return [SP.addv(c, SP.addv(SP.mul(u, r * math.cos(2 * math.pi * k / n)), SP.mul(w, r * math.sin(2 * math.pi * k / n))))
+                for k in range(n)]
+
+    def ring(self, c, d, r, n, edge=True):
+        P = self.circle(c, d, r, n)
+        for p in P:
+            self.pt(p)
         if edge:
-            for k in range(NR):
-                self.edges += [b + k, b + (k + 1) % NR]
-        return b
+            for k in range(n):
+                self.edge(P[k], P[(k + 1) % n])
+        return P
+
+    def poly(self, P):
+        for k in range(len(P) - 1):
+            self.edge(P[k], P[k + 1])
 
     def done(self):
-        return {"pos": self.pos, "edges": self.edges}
+        return {"pos": [v / 1000 for v in self.pos], "edges": self.edges}
 
 
-def _pipe(a, b, R=R_, T=T_):
-    m, d = _Mesh(), SP.unit(SP.sub(b, a))
-    for c in (a, b):
-        m.ring(c, d, R, True)
-        m.ring(c, d, R - T, True)
-    return m.done()
-
-
-def _bend(T1, K, T2, R=R_, T=T_, steps=8):
-    m = _Mesh()
-    d1, d2 = SP.unit(SP.sub(K, T1)), SP.unit(SP.sub(T2, K))
-    n = SP.unit(SP.sub(d2, SP.mul(d1, SP.dot(d1, d2))))
-    th = math.acos(max(-1, min(1, SP.dot(d1, d2))))
-    Rb = SP.vlen(SP.sub(K, T1)) / math.tan(th / 2)
-    C = SP.addv(T1, SP.mul(n, Rb))
-    for s in range(steps + 1):
-        a = th * s / steps
-        p = SP.addv(C, SP.addv(SP.mul(n, -Rb * math.cos(a)), SP.mul(d1, Rb * math.sin(a))))
-        tan = SP.unit(SP.addv(SP.mul(d1, math.cos(a)), SP.mul(n, math.sin(a))))
-        edge = s in (0, steps)
-        m.ring(p, tan, R, edge)
-        if edge:
-            m.ring(p, tan, R - T, True)
-    return m.done()
-
-
-def _flange(a, d, L, Rf, R=R_, T=T_):
-    m, f = _Mesh(), SP.addv(a, SP.mul(d, L))
-    m.ring(a, d, R, True)
-    m.ring(SP.addv(a, SP.mul(d, L * 0.6)), d, Rf, True)
-    m.ring(f, d, Rf, True)
-    m.ring(f, d, R - T, True)
-    return m.done()
-
-
-def _route(V, Rb):
-    parts, a = [], V[0]
+def _spool(V, R=7, Rb=35, n=16, wire=False, drop=(), dup=True, conn=(None, None), branch=None):
+    sub, add, mul, dot, unit = SP.sub, SP.addv, SP.mul, SP.dot, SP.unit
+    m, ends, wp = _Mesh(dup), [V[0]], [V[0]]
     for k in range(1, len(V) - 1):
-        d1, d2 = SP.unit(SP.sub(V[k], V[k - 1])), SP.unit(SP.sub(V[k + 1], V[k]))
-        T = Rb * math.tan(math.acos(max(-1, min(1, SP.dot(d1, d2)))) / 2)
-        T1, T2 = SP.sub(V[k], SP.mul(d1, T)), SP.addv(V[k], SP.mul(d2, T))
-        parts += [{"geom": _pipe(a, T1), "kind": "pipe", "desc": "TUBO"}, {"geom": _bend(T1, V[k], T2), "kind": "elbow", "desc": "CURVA"}]
-        a = T2
-    parts.append({"geom": _pipe(a, V[-1]), "kind": "pipe", "desc": "TUBO"})
-    return parts
+        d1, d2 = unit(sub(V[k], V[k - 1])), unit(sub(V[k + 1], V[k]))
+        th = math.acos(max(-1, min(1, dot(d1, d2))))
+        T = Rb * math.tan(th / 2)
+        A, B = sub(V[k], mul(d1, T)), add(V[k], mul(d2, T))
+        ends += [A, B]
+        nn = unit(sub(d2, mul(d1, dot(d1, d2))))
+        C = add(A, mul(nn, Rb))
+        for s in range(9):
+            a = th * s / 8
+            p = add(C, add(mul(nn, -Rb * math.cos(a)), mul(d1, Rb * math.sin(a))))
+            tan = unit(add(mul(d1, math.cos(a)), mul(nn, math.sin(a))))
+            if 0 < s < 8:
+                m.ring(p, tan, R, n, False)
+            wp.append(p)
+    ends.append(V[-1])
+    wp.append(V[-1])
+    for k in range(0, len(ends), 2):
+        a, b = ends[k], ends[k + 1]
+        d = unit(sub(b, a))
+        Pa, Pb = m.ring(a, d, R, n, k not in drop), m.ring(b, d, R, n, k + 1 not in drop)
+        m.edge(Pa[0], Pb[0])
+    if wire:
+        m.poly(wp)
+    if branch:
+        leg, L = branch
+        a, b = ends[2 * leg], ends[2 * leg + 1]
+        u, _ = _frame(unit(sub(b, a)))
+        mid = mul(add(a, b), 0.5)
+        s1 = add(mid, mul(u, L))
+        m.ring(add(mid, mul(u, R)), u, R, n)
+        m.ring(s1, u, R, n)
+        if wire:
+            m.poly([mid, s1])
+    for e in (0, 1):
+        kind = conn[e]
+        if not kind:
+            continue
+        c = V[0] if e == 0 else V[-1]
+        o = unit(sub(V[0], V[1]) if e == 0 else sub(V[-1], V[-2]))
+        at = lambda a: add(c, mul(o, a))  # noqa: E731
+        if kind == "porca":
+            m.ring(at(-8), o, 1.3 * R, n)
+            m.ring(at(2), o, 1.3 * R, n)
+            for a in (4, 18):
+                H = m.circle(at(a), o, (24.8 / 7) * R / math.sqrt(3), 6)
+                m.poly(H + [H[0]])
+            m.ring(at(22), o, 0.7 * R, n)
+        elif kind == "so":
+            m.ring(at(-12), o, 3.5 * R, n)
+            m.ring(at(3), o, 3.5 * R, n)
+            m.ring(at(3), o, 1.1 * R, n)
+        elif kind == "wn":
+            m.ring(at(5), o, 1.5 * R, n)
+            m.ring(at(20), o, 3.5 * R, n)
+            m.ring(at(35), o, 3.5 * R, n)
+    return m.done()
+
+
+def _near(got, want, tol=0.05):
+    return len(got) == len(want) and all(abs(v - w) <= tol for p, q in zip(got, want) for v, w in zip(p, q))
+
+
+def _same_line(got, want, tol=0.05):
+    return _near(got, want, tol) or _near(got, want[::-1], tol)
+
+
+def _sbr_tree():
+    names = ["SBR", "SEÇÃO 4", "TUBULAÇÃO", "SMB-0S04-OUT-1108 - Fitting of rigid piping bundle", "LPR-DV50103Y1 - LPR-DV50103Y1",
+             "SMB-P4161453 - PIPING SPOOL DEFINED BY INTEGRATION", "SMB-SP0022125 - PIPING WELDING",
+             "SMB-P0137237 - P235GH REDUCER OD38X2,6/26,9X2", "LPR-DT20003 - BOMBA"]
+    vals = [names[4], "LPR/LPR-DV50103Y1", names[5], "PRODUIT/SMB-P4161453", names[7], "PRODUIT/SMB-P0137237"]
+    return {"names": names, "parent": [-1, 0, 1, 2, 3, 4, 4, 4, 0], "part": [-1, -1, -1, -1, -1, 0, -1, 1, 2],
+            "props": {"keys": ["libelle", "part_objectid"], "vals": vals, "start": [0, 0, 0, 0, 0, 2, 4, 4, 6, 6],
+                      "kv": [0, 0, 1, 1, 0, 2, 1, 3, 0, 4, 1, 5]}}
 
 
 class Spools(unittest.TestCase):
-    def close(self, got, want, tol=0.002):
-        g = [[v / 1000 for v in p] for p in got]
-
-        def ok(w):
-            return len(g) == len(w) and all(abs(v - w[i][k]) < tol for i, p in enumerate(g) for k, v in enumerate(p))
-        self.assertTrue(ok(want) or ok(list(reversed(want))), g)
-
-    def test_bend_and_flange(self):
-        Rb = 3 * R_
-        parts = [{"geom": _pipe([0, 0, 0], [1 - Rb, 0, 0]), "kind": "pipe", "desc": "TUBO"},
-                 {"geom": _bend([1 - Rb, 0, 0], [1, 0, 0], [1, Rb, 0]), "kind": "elbow", "desc": "CURVA"},
-                 {"geom": _pipe([1, Rb, 0], [1, 0.9, 0]), "kind": "pipe", "desc": "TUBO"},
-                 {"geom": _flange([1, 0.9, 0], [0, 1, 0], 0.1, 0.0825), "kind": "flange", "desc": 'FLANGE WN 2" 150#'}]
-        cl = SP.centerline(parts)
+    def test_elbow(self):
+        V = [[1000, 2000, 3000], [1400, 2000, 3000], [1400, 2300, 3000]]
+        cl = SP.centerline(_spool(V))
         self.assertEqual(cl["avisos"], [])
-        self.assertAlmostEqual(cl["od"], 60.3, delta=0.1)
-        self.assertAlmostEqual(cl["t"], 3.9, delta=0.1)
-        self.assertAlmostEqual(cl["rD"], 1.5, delta=0.01)
-        self.close(cl["pts"], [[0, 0, 0], [1, 0, 0], [1, 1, 0]])
-        far = 1 if cl["pts"][0][1] < 500 else 0
-        self.assertEqual(cl["ends"][far]["part"], 3)
+        self.assertTrue(_same_line(cl["pts"], V), cl["pts"])
+        self.assertAlmostEqual(cl["od"], 14, delta=0.01)
+        self.assertAlmostEqual(cl["rD"], 2.5, delta=0.001)
+        self.assertAlmostEqual(cl["developed"], 400 + 300 - 2 * 35 + 35 * math.pi / 2, delta=0.5)
+        self.assertEqual([e["conn"] for e in cl["ends"]], ["", ""])
+
+    def test_thin_octagon_no_duplicates(self):
+        V = [[0, 0, 0], [0, 300, 0], [0, 300, 250], [200, 300, 250]]
+        cl = SP.centerline(_spool(V, R=5.1, Rb=25, n=8, dup=False))
+        self.assertEqual(cl["avisos"], [])
+        self.assertTrue(_same_line(cl["pts"], V), cl["pts"])
+        self.assertAlmostEqual(cl["od"], 10.2, delta=0.01)
+
+    def test_wire_bridges_missing_ring(self):
+        V = [[0, 0, 0], [500, 0, 0], [500, 400, 0], [500, 400, 300], [900, 800, 300]]
+        sem = SP.centerline(_spool(V, R=18, Rb=90, drop=(3,)))
+        self.assertTrue(any(a.startswith("Ramal") or "cobre" in a for a in sem["avisos"]), sem["avisos"])
+        cl = SP.centerline(_spool(V, R=18, Rb=90, drop=(3,), wire=True))
+        self.assertEqual(cl["avisos"], [])
+        self.assertTrue(_same_line(cl["pts"], V, 0.1), cl["pts"])
+        self.assertAlmostEqual(cl["rD"], 2.5, delta=0.001)
+
+    def test_end_connections(self):
+        V = [[0, 0, 0], [300, 0, 0], [300, 0, 200]]
+        a = SP.centerline(_spool(V, conn=("porca", "so")))
+        self.assertTrue(_same_line(a["pts"], V))
+        ini, fim = a["ends"] if _near(a["pts"], V) else a["ends"][::-1]
+        self.assertEqual(ini["conn"], "bra")
+        self.assertAlmostEqual(ini["sextavado"], 24.8, delta=0.1)
+        self.assertAlmostEqual(ini["avanco"], 22, delta=0.1)
+        self.assertTrue(_near([ini["c"]], [V[0]], 0.01))
+        self.assertEqual(fim["conn"], "flSO")
+        self.assertAlmostEqual(fim["diametro"], 49, delta=0.1)
+        b = SP.centerline(_spool(V, R=12.5, Rb=50, conn=(None, "wn")))
+        ini, fim = b["ends"] if _near(b["pts"], V, 0.1) else b["ends"][::-1]
+        self.assertEqual((ini["conn"], fim["conn"]), ("", "flWN"))
+        self.assertEqual(a["avisos"], [])
 
     def test_tee_branch_goes_to_warnings(self):
-        C = 0.0635
-        tee = _Mesh()
-        for c, d in (([-C, 0, 0], [1, 0, 0]), ([C, 0, 0], [1, 0, 0]), ([0, C, 0], [0, 1, 0])):
-            tee.ring(c, d, R_, True)
-            tee.ring(c, d, R_ - T_, True)
-        parts = [{"geom": _pipe([-1, 0, 0], [-C, 0, 0]), "kind": "pipe", "desc": "TUBO"},
-                 {"geom": tee.done(), "kind": "tee", "desc": "TE"},
-                 {"geom": _pipe([C, 0, 0], [1, 0, 0]), "kind": "pipe", "desc": "TUBO"},
-                 {"geom": _pipe([0, C, 0], [0, 0.4, 0]), "kind": "pipe", "desc": "TUBO"}]
-        cl = SP.centerline(parts)
-        self.close(cl["pts"], [[-1, 0, 0], [1, 0, 0]])
-        self.assertEqual(len(cl["avisos"]), 1)
-        self.assertTrue(cl["avisos"][0].startswith("Ramal"))
+        V = [[0, 0, 0], [800, 0, 0], [800, 0, 300]]
+        cl = SP.centerline(_spool(V, R=12.5, Rb=50, wire=True, branch=(0, 150)))
+        self.assertTrue(_same_line(cl["pts"], V, 0.1), cl["pts"])
+        self.assertEqual(len([a for a in cl["avisos"] if a.startswith("Ramal")]), 1, cl["avisos"])
 
-    def test_straight_without_edges(self):
-        g = _pipe([0, 0, 1], [0, 0, 3])
-        g["edges"] = []
-        cl = SP.centerline([{"geom": g, "kind": "pipe", "desc": "TUBO"}], od=60.3)
-        self.close(cl["pts"], [[0, 0, 1], [0, 0, 3]], tol=0.001)
+    def test_no_tube(self):
+        cl = SP.centerline({"pos": [0, 0, 0, 1, 0, 0, 0, 1, 0], "edges": [0, 1, 1, 2]})
+        self.assertEqual(cl["pts"], [])
+        self.assertTrue(cl["avisos"][0].startswith("Não foi possível"))
+        self.assertIn("sem geometria", SP.centerline(None)["avisos"][0])
 
-    def test_3d_route_and_expansion_loop(self):
-        for V in ([[0, 0, 0], [1, 0, 0], [1, 1, 0], [1, 1, 1.2], [2, 2, 1.2]],
-                  [[0, 0, 0], [1, 0, 0], [1, 0, 0.6], [1.5, 0, 0.6], [1.5, 0, 0], [2.5, 0, 0]]):
-            cl = SP.centerline(_route(V, 3 * R_))
-            self.assertEqual(cl["avisos"], [])
-            self.close(cl["pts"], V)
-            self.assertAlmostEqual(cl["rD"], 1.5, delta=0.01)
+    def test_find_spools_sbr(self):
+        self.assertEqual(SP.code_of("PRODUIT/SMB-P4161453", "x"), "SMB-P4161453")
+        self.assertEqual(SP.code_of("", "LPR-EW50016M2 - LPR-EW50016M2"), "LPR-EW50016M2")
+        self.assertEqual(SP.item_of("SMB-P4161453"), "P4161453")
+        self.assertEqual(SP.line_bigrama("LPR-DV50103Y1"), "DV")
+        self.assertEqual(SP.line_bigrama("LPR-DT20003"), "")
+        sp = SP.find_spools(_sbr_tree())
+        self.assertEqual(len(sp), 1)
+        s = sp[0]
+        self.assertEqual([s["id"], s["item"], s["linha"], s["bigrama"], s["secao"], s["node"], s["part"]],
+                         ["SMB-P4161453", "P4161453", "LPR-DV50103Y1", "DV", "SEÇÃO 4", 5, 0])
+        self.assertEqual(s["props"], {"pacote": "SMB-0S04-OUT-1108 - Fitting of rigid piping bundle", "grupo": "TUBULAÇÃO",
+                                      "libelle": "SMB-P4161453 - PIPING SPOOL DEFINED BY INTEGRATION",
+                                      "part_objectid": "PRODUIT/SMB-P4161453"})
+        self.assertEqual(s["outras"], ["SMB-P0137237 - P235GH REDUCER OD38X2,6/26,9X2"])
+        self.assertEqual(len(SP.find_spools(_sbr_tree(), [4])), 1)
+        self.assertEqual(len(SP.find_spools(_sbr_tree(), [8])), 0)
 
-    def test_tree_props_bom_and_package(self):
-        self.assertEqual(SP.code_of("LPR/LPR-EW50012", "x"), "LPR-EW50012")
-        self.assertEqual(SP.pipe_bigrama("DV5123"), "DV")
-        self.assertEqual(SP.pipe_bigrama("LPR-DT20003"), "")
-        self.assertEqual(SP.size_from_props({"Section": "TUBE 60,3 x 3,91"}), {"od": 60.3, "t": 3.91})
-        self.assertEqual(SP.conn_of('FLANGE SLIP-ON 2"')["tipo"], "flSO")
-        names = ["Modelo", "Tubulações", "Seção 1", "EW5001", "EW5001-01", "EW5001-01 - TUBO", "EW5001-01 - FLANGE",
-                 "DV5123 - TUBO", "LPR-DT20003 - BOMBA"]
-        tree = {"names": names, "parent": [-1, 0, 1, 2, 3, 4, 4, 2, 0], "part": [-1, -1, -1, -1, -1, 0, 1, 2, 3],
-                "p0": [0, 0, 0, 0, 0, 0, 1, 2, 3], "p1": [4, 3, 3, 2, 2, 1, 2, 3, 4],
-                "props": {"keys": ["Description", "Section", "Material", "Length"],
-                          "vals": ["TUBO AÇO CARBONO", "60,3 x 3,91", "A106 GR.B", "1.9", 'FLANGE WN 2" 150#'],
-                          "kv": [0, 0, 1, 1, 2, 2, 3, 3, 0, 4, 2, 2], "start": [0, 0, 0, 0, 0, 0, 4, 6, 6, 6]}}
-        sp = SP.find_spools(tree)
-        self.assertEqual([(s["id"], s["linha"], s["secao"], s["bigrama"], len(s["leaves"])) for s in sp],
-                         [("EW5001-01", "EW5001", "Seção 1", "EW", 2), ("DV5123", "DV5123", "Seção 1", "DV", 1)])
-        self.assertEqual([s["id"] for s in SP.find_spools(tree, nodes=[7])], ["DV5123"])
-        rec = SP.spool_record(sp[0], [_pipe([0, 0, 0], [0.9, 0, 0]), _flange([0.9, 0, 0], [1, 0, 0], 0.1, 0.0825)],
-                              modelo="SBR.pvs", assinatura="SBR.pvs:4:abc", gerado="x")
-        self.assertEqual(rec["avisos"], [])
+    def test_record_and_package(self):
+        s = SP.find_spools(_sbr_tree())[0]
+        V = [[52000, 1100, 5360], [52300, 1100, 5360], [52300, 1500, 5360]]
+        rec = SP.spool_record(s, _spool(V, R=18, Rb=90, conn=("porca", None)), modelo="SBR.pvs",
+                              assinatura="SBR.pvs:3:abc", gerado="2026-12-15T00:00:00Z")
         iso = rec["iso"]
-        self.assertEqual(iso["od"], 60.3)
-        self.assertEqual(iso["origem"]["espessura"], 3.91)
-        self.assertEqual(iso["start"], {"x": 0, "y": 0, "z": 0})
-        self.assertEqual(iso["segs"], [{"src": "pt", "x": 1000, "y": 0, "z": 0}])
-        self.assertEqual((iso["ends"]["ini"]["conn"]["tipo"], iso["ends"]["fim"]["conn"]["tipo"]), ("", "flWN"))
+        self.assertEqual([rec["id"], rec["linha"], rec["bigrama"], rec["secao"], rec["modelo"]],
+                         ["SMB-P4161453", "LPR-DV50103Y1", "DV", "SEÇÃO 4", "SBR.pvs"])
+        self.assertEqual(rec["pvs"], {"assinatura": "SBR.pvs:3:abc", "nos": [5], "nomes": ["SMB-P4161453 - PIPING SPOOL DEFINED BY INTEGRATION"]})
+        self.assertEqual([iso["header"][k] for k in ("item", "line", "idno")], ["P4161453", "LPR-DV50103Y1", "DV50103Y1"])
+        self.assertEqual((iso["od"], iso["rD"], iso["v"]), (36, 2.5, 4))
+        pts = [[iso["start"][k] * 1000 for k in "xyz"]] + [[p["x"], p["y"], p["z"]] for p in iso["segs"]]
+        self.assertTrue(all(p["src"] == "pt" for p in iso["segs"]))
+        self.assertTrue(_same_line(pts, V, 0.1), pts)
+        ini, fim = (iso["ends"]["ini"], iso["ends"]["fim"]) if _near(pts, V, 0.1) else (iso["ends"]["fim"], iso["ends"]["ini"])
+        self.assertEqual((ini["conn"]["tipo"], ini["bra"], fim["conn"]["tipo"], ini["tag"]), ("bra", True, "", ""))
+        L = 300 + 400 - 2 * 90 + 90 * math.pi / 2
         self.assertEqual([(b["item"], b["desc"], b["len"]) for b in iso["bom"]],
-                         [("1", "TUBO AÇO CARBONO 60,3 X 3,91 A106 GR.B", "1.900 M"), ("2", 'FLANGE WN 2" 150# A106 GR.B', "1")])
-        self.assertEqual(rec["pvs"], {"assinatura": "SBR.pvs:4:abc", "nos": [4, 5, 6], "nomes": ["EW5001-01"]})
-        self.assertEqual(SP.spools_package([rec], modelo="SBR.pvs")["formato"], "isometrico-spools")
+                         [("1", "TUBO OD36", "%.3f M" % (L / 1000)), ("2", "CONECTOR COM PORCA (BRASAGEM) OD36 (PELA GEOMETRIA)", "1")])
+        self.assertEqual(len(iso["origem"]["pontas"]), 2)
+        self.assertEqual(iso["origem"]["curvas"], [{"raio": 90, "angulo": 90}])
+        self.assertTrue(any(a.startswith("Peça separada na mesma linha: SMB-P0137237") for a in rec["avisos"]))
+        self.assertTrue(any("conector com porca sextavada" in a for a in rec["avisos"]))
+        pk = SP.spools_package([rec], modelo="SBR.pvs", gerado="x")
+        self.assertEqual(list(pk), ["formato", "versao", "origem", "spools"])
+        self.assertEqual((pk["formato"], pk["versao"]), ("isometrico-spools", 1))
+        vazio = SP.spool_record(s, None, modelo="SBR.pvs")
+        self.assertEqual(vazio["iso"]["segs"], [{"src": "lg", "len": "", "ang": "", "to": ""}])
+        self.assertTrue(any("sem geometria" in a for a in vazio["avisos"]))
+
+    def test_number_format(self):
+        self.assertEqual(SP.fmt_mm(52035.44), "52.035,4")
+        self.assertEqual(SP.fmt_mm(14.0), "14")
+        self.assertEqual(SP.fmt_mm(-1234.56), "-1.234,6")
+        self.assertEqual(SP.rnd(2.345, 2), 2.35)
 
     def test_signature_matches_the_viewer(self):
         # app.modelSignature de ["a.ol", "ç.ol"] com o nome "M.pvs" (calculado no visualizador)
