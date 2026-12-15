@@ -323,7 +323,9 @@ export function wirePairs(V, S, St, R) {
   return out;
 }
 
-// Trechos retos de um caminho do fio: [[ponto, direção]] com pelo menos max(R, 2) mm.
+const U_TURN = Math.cos(150 * RAD); // curva de mais de 150° (retorno em U): dois cantos, não um
+
+// Trechos retos de um caminho do fio: [[ponto, direção, índice no caminho]] com pelo menos max(R, 2) mm.
 function wireRuns(V, path, R) {
   const runs = [], cos1 = Math.cos(RAD);
   let k = 0;
@@ -331,7 +333,7 @@ function wireRuns(V, path, R) {
     const a = V[path[k]], d = unit(sub(V[path[k + 1]], a));
     let m = k + 1;
     while (m + 1 < path.length && dot(unit(sub(V[path[m + 1]], V[path[m]])), d) > cos1) m++;
-    if (vlen(sub(V[path[m]], a)) >= Math.max(R, 2)) runs.push([a, d]);
+    if (vlen(sub(V[path[m]], a)) >= Math.max(R, 2)) runs.push([a, d, k]);
     k = m;
   }
   return runs;
@@ -343,6 +345,17 @@ function intersect(c1, d1, c2, d2) {
   if (den < 1e-12) return null;
   const t = (b * e - d) / den, u = (e - b * d) / den;
   return mul(addv(addv(c1, mul(d1, t)), addv(c2, mul(d2, u))), 0.5);
+}
+
+// Cantos entre dois trechos retos do fio. Até 150°: o cruzamento dos eixos. Retorno em U (mais de 150°): os eixos
+// quase não se cruzam, então são dois cantos, nos pontos dos eixos à altura do ponto mais avançado da curva (como
+// duas curvas de 90° num isométrico).
+function turnCorners(V, path, [c1, d1, k1], [c2, d2, k2]) {
+  if (dot(d1, d2) > U_TURN) { const K = intersect(c1, d1, c2, d2); return K ? [K] : []; }
+  let arc = path.slice(Math.min(k1, k2), Math.max(k1, k2) + 1).map((v) => V[v]);
+  if (!arc.length) arc = [c1, c2];
+  const a1 = Math.max(...arc.map((p) => dot(sub(p, c1), d1))), a2 = Math.min(...arc.map((p) => dot(sub(p, c2), d2)));
+  return [addv(c1, mul(d1, a1)), addv(c2, mul(d2, a2))];
 }
 
 // Ligações entre estações (bordas do tubo): cada lado (0: +d, 1: -d) com a estação mais próxima, se a
@@ -379,7 +392,7 @@ export function linkStations(S, R, wire = new Map(), V = null) {
     if (!wired && (Math.min(T1, T2) < tolP || Math.abs(T1 - T2) > Math.max(0.04 * Math.max(T1, T2), tolP))) continue;
     const K = mul(addv(Pa, Pb), 0.5), vin = unit(sub(K, A.c)), vout = unit(sub(B.c, K));
     const th = Math.acos(Math.max(-1, Math.min(1, dot(vin, vout))));
-    if (th < RAD || th > 179 * RAD) continue;
+    if (th < RAD || th > (wired ? 150 : 179) * RAD) continue;
     const T = wired ? Math.min(T1, T2) : (T1 + T2) / 2, Rb = T / Math.tan(th / 2);
     if (Rb > (wired ? 300 : 30) * OD || (!wired && Rb < 0.4 * OD)) continue;
     if (!wired && (isTee(i, K) || isTee(j, K))) continue;
@@ -397,11 +410,11 @@ export function linkStations(S, R, wire = new Map(), V = null) {
     if (path.length < 2) continue;
     const dA = dot(sub(V[path[1]], A.c), A.d) >= 0 ? A.d : mul(A.d, -1);
     const dB = dot(sub(B.c, V[path[path.length - 2]]), B.d) >= 0 ? B.d : mul(B.d, -1);
-    const runs = [[A.c, dA], ...wireRuns(V, path, R), [B.c, dB]];
+    const runs = [[A.c, dA, 0], ...wireRuns(V, path, R), [B.c, dB, path.length - 1]];
     const merged = [runs[0]];
-    for (const r of runs.slice(1)) if (vlen(cross(merged[merged.length - 1][1], r[1])) >= PAR) merged.push(r);
+    for (const r of runs.slice(1)) { const q = merged[merged.length - 1][1]; if (vlen(cross(q, r[1])) >= PAR || dot(q, r[1]) < 0) merged.push(r); }
     const corners = [];
-    for (let k = 0; k + 1 < merged.length; k++) { const K = intersect(merged[k][0], merged[k][1], merged[k + 1][0], merged[k + 1][1]); if (K) corners.push(K); }
+    for (let k = 0; k + 1 < merged.length; k++) corners.push(...turnCorners(V, path, merged[k], merged[k + 1]));
     let length = 0;
     for (let k = 0; k + 1 < path.length; k++) length += vlen(sub(V[path[k + 1]], V[path[k]]));
     const cand = { i, j, si: dot(dA, A.d) > 0 ? 0 : 1, sj: dot(mul(dB, -1), B.d) > 0 ? 0 : 1, cost: length, kind: "fio", corners };
@@ -487,7 +500,8 @@ const fmtPt = (p) => `(${p.map(fmtMM).join("; ")})`;
 
 // Polilinha de cantos vivos de um caminho: pontas = centros das bordas das pontas; cada curva vira o ponto
 // de cruzamento dos eixos dos trechos vizinhos. Curvas seguidas com o mesmo centro e raio (uma curva partida
-// em duas faces) viram um canto só; ligações pelo fio trazem os próprios cantos.
+// em duas faces) viram um canto só, até 150° (um retorno em U fica com dois cantos); ligações pelo fio trazem os
+// próprios cantos.
 function polyline(S, path, R) {
   const { st, lk } = path;
   const fwd = (k) => lk[k].i === st[k];
@@ -518,7 +532,8 @@ function polyline(S, path, R) {
     let m = k;
     while (m + 1 < lk.length && lk[m + 1].kind === "curva") {
       const p = lk[m], q = lk[m + 1];
-      if (vlen(sub(p.O, q.O)) < Math.max(0.1 * R, 1) && Math.abs(p.Rb - q.Rb) < 0.03 * q.Rb && vlen(cross(p.pn, q.pn)) < PAR) { m++; dev += q.cost; }
+      if (vlen(sub(p.O, q.O)) < Math.max(0.1 * R, 1) && Math.abs(p.Rb - q.Rb) < 0.03 * q.Rb && vlen(cross(p.pn, q.pn)) < PAR &&
+          lk.slice(k, m + 2).reduce((s, x) => s + x.th, 0) <= 150 * RAD) { m++; dev += q.cost; }
       else break;
     }
     const i = st[k], j = st[m + 1];

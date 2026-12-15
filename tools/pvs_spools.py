@@ -397,8 +397,11 @@ def wire_pairs(V, S_edges, St, R):
     return out
 
 
+U_TURN = math.cos(math.radians(150))  # curva de mais de 150° (retorno em U): dois cantos, não um
+
+
 def wire_runs(V, path, R):
-    """Trechos retos de um caminho do fio: [(ponto, direção)] com pelo menos max(R, 2) mm."""
+    """Trechos retos de um caminho do fio: [(ponto, direção, índice no caminho)] com pelo menos max(R, 2) mm."""
     runs, k = [], 0
     while k + 1 < len(path):
         a = V[path[k]]
@@ -407,9 +410,23 @@ def wire_runs(V, path, R):
         while m + 1 < len(path) and dot(unit(sub(V[path[m + 1]], V[path[m]])), d) > math.cos(math.radians(1)):
             m += 1
         if vlen(sub(V[path[m]], a)) >= max(R, 2.0):
-            runs.append((a, d))
+            runs.append((a, d, k))
         k = m
     return runs
+
+
+def _turn_corners(V, path, r1, r2):
+    """Cantos entre dois trechos retos do fio. Até 150°: o cruzamento dos eixos. Retorno em U (mais de 150°):
+    os eixos quase não se cruzam, então são dois cantos, nos pontos dos eixos à altura do ponto mais avançado
+    da curva (como duas curvas de 90° num isométrico)."""
+    (c1, d1, k1), (c2, d2, k2) = r1, r2
+    if dot(d1, d2) > U_TURN:
+        K = _intersect(c1, d1, c2, d2)
+        return [K] if K is not None else []
+    arc = [V[v] for v in path[min(k1, k2):max(k1, k2) + 1]] or [c1, c2]
+    a1 = max(dot(sub(p, c1), d1) for p in arc)
+    a2 = min(dot(sub(p, c2), d2) for p in arc)
+    return [addv(c1, mul(d1, a1)), addv(c2, mul(d2, a2))]
 
 
 def link_stations(S, R, wire=None, V=None):
@@ -472,7 +489,7 @@ def link_stations(S, R, wire=None, V=None):
             K = mul(addv(Pa, Pb), 0.5)
             vin, vout = unit(sub(K, A["c"])), unit(sub(B["c"], K))
             th = math.acos(max(-1.0, min(1.0, dot(vin, vout))))
-            if th < math.radians(1) or th > math.radians(179):
+            if th < math.radians(1) or th > math.radians(150 if wired else 179):
                 continue
             T = min(T1, T2) if wired else (T1 + T2) / 2
             Rb = T / math.tan(th / 2)
@@ -496,16 +513,14 @@ def link_stations(S, R, wire=None, V=None):
             continue
         dA = A["d"] if dot(sub(V[path[1]], A["c"]), A["d"]) >= 0 else mul(A["d"], -1)
         dB = B["d"] if dot(sub(B["c"], V[path[-2]]), B["d"]) >= 0 else mul(B["d"], -1)
-        runs = [(A["c"], dA)] + wire_runs(V, path, R) + [(B["c"], dB)]
+        runs = [(A["c"], dA, 0)] + wire_runs(V, path, R) + [(B["c"], dB, len(path) - 1)]
         merged = [runs[0]]
         for r in runs[1:]:
-            if vlen(cross(merged[-1][1], r[1])) >= PAR:
+            if vlen(cross(merged[-1][1], r[1])) >= PAR or dot(merged[-1][1], r[1]) < 0:
                 merged.append(r)
         corners = []
-        for (c1, d1), (c2, d2) in zip(merged[:-1], merged[1:]):
-            K = _intersect(c1, d1, c2, d2)
-            if K is not None:
-                corners.append(K)
+        for r1, r2 in zip(merged[:-1], merged[1:]):
+            corners += _turn_corners(V, path, r1, r2)
         length = sum(vlen(sub(V[q], V[p])) for p, q in zip(path[:-1], path[1:]))
         cand = {"i": i, "j": j, "si": 0 if dot(dA, A["d"]) > 0 else 1, "sj": 0 if dot(mul(dB, -1), B["d"]) > 0 else 1,
                 "cost": length, "kind": "fio", "corners": corners}
@@ -635,7 +650,8 @@ def _intersect(c1, d1, c2, d2):
 def polyline(S, path, R):
     """Polilinha de cantos vivos de um caminho: pontas = centros das bordas das pontas; cada curva vira o
     ponto de cruzamento dos eixos dos trechos vizinhos. Curvas seguidas com o mesmo centro e raio (uma curva
-    partida em duas faces) viram um canto só; ligações pelo fio trazem os próprios cantos.
+    partida em duas faces) viram um canto só, até 150° (um retorno em U fica com dois cantos); ligações pelo
+    fio trazem os próprios cantos.
     -> (pontos, cantos [{Rb, th} ou {Rb: 0} sem raio conhecido], desenvolvido, direções das estações)"""
     st, lk = path["st"], path["lk"]
 
@@ -684,7 +700,8 @@ def polyline(S, path, R):
         while m + 1 < len(lk) and lk[m + 1]["kind"] == "curva":
             p, q = lk[m], lk[m + 1]
             if vlen(sub(p["O"], q["O"])) < max(0.1 * R, 1.0) and abs(p["Rb"] - q["Rb"]) < 0.03 * q["Rb"] \
-                    and vlen(cross(p["pn"], q["pn"])) < PAR:
+                    and vlen(cross(p["pn"], q["pn"])) < PAR \
+                    and sum(lk[x]["th"] for x in range(k, m + 2)) <= math.radians(150):
                 m += 1
                 dev += q["cost"]
             else:
