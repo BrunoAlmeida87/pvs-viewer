@@ -381,7 +381,7 @@ const EXEMPLO = {
 const VAZIO = {
   header:{ item:"", issue:"", line:"", idno:"", wp:"", tp:"", cat:"", partName:"", partIssue:"", date:"", paint:"", insul:"",
     program:"", serial:"", serialIssue:"", obs:"", bendAlert:false },
-  bom:[], od:14, rD:2.5, lmin:"",
+  bom:[], od:14, rD:2.5, lmin:"", balaoTubo:"",
   start:{ x:"", y:"", z:"" },
   segs:[blankSeg()],
   ends:{ ini:blankEnd(), fim:blankEnd() },
@@ -587,7 +587,10 @@ function geometry(){
     if (bd.t0 > lim) { bd.t = lim; bd.r = bd.th > 1e-6 ? lim / Math.tan(bd.th/2) : 0; }
     if (bd.th > 1e-6 && bd.r > 0) developed -= (2*bd.t - bd.r*bd.th);
   });
-  return { pts, bends, developed, V, rows, od, info:R.info, issues:R.issues };
+  // trechos do tubo (tabela Bending data): nas pontas, do ponto de solda/encaixe em vez da face da conexão
+  const wIni = V.length ? tubeBack(S.ends.ini.conn) : 0, wFim = V.length ? tubeBack(S.ends.fim.conn) : 0;
+  const TV = V.map((v, k) => { const L0 = len3(v); if (L0 < 1e-9) return v; const cut = (k === 0 ? wIni : 0) + (k === V.length-1 ? wFim : 0); return mul(v, Math.max(0, L0 - cut) / L0); });
+  return { pts, bends, developed, V, TV, wIni, wFim, rows, od, info:R.info, issues:R.issues };
 }
 const isPtSrc = x => x === "pt" || x === "rel";
 const srcFields = i => isPtSrc(S.segs[i]?.src) ? ["x","y","z"] : ["len"];
@@ -605,7 +608,8 @@ function validate(G){
     else if (b.th < 0.05*DEG) push("warn", [rb], srcFields(rb), `Trechos ${ra+1} e ${rb+1} estão alinhados: não há curva entre eles (podem ser um trecho só).`);
   });
   if (bends.some(b => b.r0 > 0)) V.forEach((v,k) => {
-    const L = len3(v); if (L < 1e-9) return;
+    if (len3(v) < 1e-9) return;
+    const L = len3(v) - (k === 0 ? G.wIni : 0) - (k === n-1 ? G.wFim : 0);
     const tS = k > 0 ? bends[k-1].t0 : 0, tE = k < n-1 ? bends[k].t0 : 0;
     const need = tS + tE + lmin;
     if (L + 1e-6 < need) {
@@ -628,6 +632,8 @@ function connParams(c){
   const p = {}; t.params.forEach(([k]) => p[k] = num(c.p?.[k])); return p;
 }
 function connE(c){ const t = TYPES[c?.tipo]; if (!t) return 0; return t.E(connParams(c)); }
+/* quanto o tubo termina antes do ponto de referência da conexão (ex.: face do flange → solda do pescoço) */
+const tubeBack = c => Math.max(0, -connE(c));
 
 /* ---------------- Símbolos isométricos ---------------- */
 /* desenha o símbolo da conexão na ponta p; u = direção para fora do tubo; v = perpendicular; s = escala */
@@ -762,7 +768,7 @@ const L = (x1,y1,x2,y2,w=0.18,extra="") => P(`<line x1="${x1.toFixed(2)}" y1="${
 const R = (x,y,w,h,sw=0.25) => P(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke-width="${sw}"/>`);
 
 function drawFrame(G){
-  const V = G.V;
+  const V = G.TV;
   const LB = S.labels, H = S.header, {x0,y0,x1,y1,hdr,leftX,botY} = SHEET;
   R(4,4,289,202,0.15);
   R(x0,y0,x1-x0,y1-y0,0.35);
@@ -840,7 +846,7 @@ function drawFrame(G){
 
 const add2 = (a,b) => [a[0]+b[0], a[1]+b[1]], mul2 = (a,k) => [a[0]*k, a[1]*k];
 /* ---------------- Cotas e textos: formato único e sem sobreposição ---------------- */
-const fmtL = n => rnd(n,1).toFixed(1);                                   // comprimentos (mm): sempre 1 casa
+const fmtL = n => String(Math.round(n) || 0);                            // comprimentos (mm): inteiros, como nos documentos
 const fmtA = g => rnd(g,1).toFixed(1) + "°";                             // ângulos: sempre 1 casa
 const fmtXYZ = (ax, m) => ax + fmtSigned(m,3).replace(/^([+-])/, "$1 ") + "M"; // coordenadas (m): 3 casas
 const CH_W = 0.5, CH_H = 0.8;                                            // largura média do caractere e altura do texto (× tamanho)
@@ -956,14 +962,15 @@ function drawIso(G, errRows){
   // desvios: triângulos hachurados com os componentes X, Y, Z
   const legs = [];
   V.forEach((d,i) => {
-    const nz = d.filter(v => Math.abs(v) > 1e-9).length;
+    const TINY = 0.5; // mm: componente menor que isso não vira desvio (como nos documentos)
+    const nz = d.filter(v => Math.abs(v) >= TINY).length;
     if (nz < 2) return;
     const p = pts[i], e = pts[i+1];
     const tris = [];
-    if (Math.abs(d[2]) < 1e-9) tris.push([p, add(p,[d[0],0,0]), e]);
+    if (Math.abs(d[2]) < TINY) tris.push([p, add(p,[d[0],0,0]), e]);
     else {
       const hh = add(p,[d[0],d[1],0]);
-      if (Math.abs(d[0]) > 1e-9 && Math.abs(d[1]) > 1e-9) tris.push([p, add(p,[d[0],0,0]), hh]);
+      if (Math.abs(d[0]) >= TINY && Math.abs(d[1]) >= TINY) tris.push([p, add(p,[d[0],0,0]), hh]);
       tris.push([p, hh, e]);
     }
     tris.forEach(t => {
@@ -975,8 +982,8 @@ function drawIso(G, errRows){
     if (S.opts.legDims) {
       let cur = p;
       [[d[0],0,0],[0,d[1],0],[0,0,d[2]]].forEach(c => {
-        if (len3(c) < 1e-9) return;
         const nx = add(cur, c);
+        if (len3(c) < TINY) { cur = nx; return; }
         legs.push([sc(cur), sc(nx), fmtL(len3(c))]);
         cur = nx;
       });
@@ -1049,13 +1056,12 @@ function drawIso(G, errRows){
   };
   endFixed("ini"); if (pts.length > 1) endFixed("fim");
 
-  // comprimento de cada trecho (de canto a canto)
-  V.forEach((v,i) => {
-    const a = sc(pts[i]), b = sc(pts[i+1]);
-    const L3 = len3(v); if (L3 < 1e-9) return;
+  // cota de a até b (pontos da folha), com as linhas de chamada e o texto num lugar livre
+  const dimAB = (a, b, label, dists) => {
     const dir = norm([b[0]-a[0], b[1]-a[1], 0]);
+    if (!isFinite(dir[0]) || (!dir[0] && !dir[1])) return;
     const n0 = away([(a[0]+b[0])/2,(a[1]+b[1])/2], [-dir[1], dir[0]]);
-    const label = fmtL(L3), c = placeAlong(lay, a, b, n0, label, 2.3, [6.5, 10, 13.5], 0.6);
+    const c = placeAlong(lay, a, b, n0, label, 2.3, dists, 0.6);
     const A = add2(a, mul2(c.n, c.d)), B = add2(b, mul2(c.n, c.d));
     const a1 = add2(a, mul2(c.n, 0.8)), a2 = add2(A, mul2(c.n, 1.2)), b1 = add2(b, mul2(c.n, 0.8)), b2 = add2(B, mul2(c.n, 1.2));
     L(a1[0], a1[1], a2[0], a2[1], 0.13); L(b1[0], b1[1], b2[0], b2[1], 0.13);
@@ -1066,7 +1072,40 @@ function drawIso(G, errRows){
     L(A[0], A[1], B[0], B[1], 0.15, 'marker-start="url(#arr)" marker-end="url(#arr)"');
     lay.line(A, B);
     textC(c.m, label, 2.3, c.ang);
+  };
+  // comprimento de cada trecho (de canto a canto). Na ponta com conexão que recua o tubo (ex.: flange de
+  // pescoço), como nos documentos: face → solda, solda → canto e o total face → canto.
+  V.forEach((v,i) => {
+    const L3 = len3(v); if (L3 < 1e-9) return;
+    const d = norm(v), ws = i === 0 ? G.wIni : 0, we = i === V.length-1 ? G.wFim : 0;
+    const a = sc(pts[i]), b = sc(pts[i+1]);
+    if (!(ws || we) || ws + we >= L3) { dimAB(a, b, fmtL(L3), [6.5, 10, 13.5]); return; }
+    const a2 = sc(add(pts[i], mul(d, ws))), b2 = sc(sub(pts[i+1], mul(d, we)));
+    const tick = (p) => { const u = norm([b[0]-a[0], b[1]-a[1], 0]); L(p[0] - u[1]*1.6, p[1] + u[0]*1.6, p[0] + u[1]*1.6, p[1] - u[0]*1.6, 0.25); };
+    dimAB(a2, b2, fmtL(L3 - ws - we), [6.5, 10, 13.5]);
+    if (ws) { tick(a2); dimAB(a, a2, fmtL(ws), [6.5, 10, 13.5]); }
+    if (we) { tick(b2); dimAB(b2, b, fmtL(we), [6.5, 10, 13.5]); }
+    dimAB(a, b, fmtL(L3), [13.5, 17, 20.5]);
   });
+
+  // balão do tubo (o item do tubo na lista), no meio do trecho mais comprido
+  if (S.balaoTubo) {
+    let k = 0; V.forEach((v,i) => { if (len3(v) > len3(V[k])) k = i; });
+    const p = sc(mul(add(pts[k], pts[k+1]), 0.5)), q = sc(pts[k+1]), a0 = sc(pts[k]);
+    const u = norm([q[0]-a0[0], q[1]-a0[1], 0]), nrm = away(p, [-u[1], u[0]]);
+    const cands = [];
+    for (const d of [9, 12, 16]) for (const t of [0, -0.25, 0.25]) for (const sgn of [1, -1]) {
+      const base = add2(p, mul2([u[0], u[1]], t * Math.hypot(q[0]-a0[0], q[1]-a0[1])));
+      const o = add2(base, mul2(nrm, sgn * d));
+      cands.push({ base, o, polys:[boxPoly(o, 4.6, 4.6), [add2(base, mul2(nrm, sgn*1.2)), add2(base, mul2(nrm, sgn*(d-2)))]] });
+    }
+    const c = lay.best(cands);
+    lay.text(c.polys[0]); lay.line(c.polys[1][0], c.polys[1][1]);
+    const tip = add2(c.base, mul2(norm([c.o[0]-c.base[0], c.o[1]-c.base[1], 0]), Math.hypot(c.o[0]-c.base[0], c.o[1]-c.base[1]) - 2));
+    L(c.base[0], c.base[1], tip[0], tip[1], 0.13, 'marker-start="url(#dot)"');
+    P(`<circle cx="${c.o[0].toFixed(2)}" cy="${c.o[1].toFixed(2)}" r="2" fill="#fff" stroke-width="0.2"/>`);
+    T(c.o[0], c.o[1]+0.8, S.balaoTubo, 2.2, 'text-anchor="middle"');
+  }
 
   endCoords("ini"); if (pts.length > 1) endCoords("fim");
 
@@ -1271,6 +1310,7 @@ function buildPanel(){
     <div class="info" id="devInfo"></div>
   </div>
   <div class="pb ${on("pt")}" data-pb="pt">
+    <div class="row">${field("balaoTubo","Balão do tubo (item da lista)")}</div>
     ${endBox("ini","Início (P0)")}
     ${endBox("fim","Fim (último ponto)")}
   </div>

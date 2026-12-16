@@ -74,6 +74,8 @@ function spool(V, { R = 7, Rb = 35, n = 16, wire = false, drop = [], dup = true,
       m.ring(at(-12), o, 3.5 * R, n); m.ring(at(3), o, 3.5 * R, n); m.ring(at(3), o, 1.1 * R, n);
     } else if (kind === "wn") { // flange de pescoço
       m.ring(at(5), o, 1.5 * R, n); m.ring(at(20), o, 3.5 * R, n); m.ring(at(35), o, 3.5 * R, n);
+    } else if (kind === "pescoco") { // flange de pescoço como no SBR: pescoço com o Ø do tubo da solda até 15 mm, cone, face a 59 mm
+      m.ring(at(15), o, R, n); m.ring(at(33), o, 1.2 * R, n); m.ring(at(33), o, 2 * R, n); m.ring(at(59), o, 2 * R, n); m.ring(at(59), o, 1.4 * R, n);
     }
   });
   return m.done();
@@ -133,6 +135,23 @@ test("conexões nas pontas: conector com porca (brasagem), flange sobreposto e d
   assert.equal((near(b.pts, V, 0.1) ? b.ends[0] : b.ends[1]).conn, "");
   // as notas vão para os avisos do registro, não da linha de centro
   assert.deepEqual(a.avisos, []);
+});
+
+test("flange de pescoço: o tubo termina na solda; no isométrico a ponta é a face do flange", async () => {
+  const { centerline, spoolRecord, findSpools } = await import(LIB);
+  const V = [[0, 0, 0], [1000, 0, 0], [1000, 0, 600]];
+  const geom = spool(V, { R: 36.5, Rb: 208, conn: ["pescoco", "pescoco"] });
+  const cl = centerline(geom);
+  assert.ok(sameLine(cl.pts, V, 0.1), JSON.stringify(cl.pts));
+  assert.deepEqual(cl.ends.map((e) => [e.conn, Math.round(e.avanco)]), [["flWN", 59], ["flWN", 59]]);
+  const T = 208, want = 1000 + 600 - 2 * T + (208 * Math.PI) / 2;
+  assert.ok(Math.abs(cl.developed - want) < 0.5, `desenvolvido ${cl.developed} (${want})`);
+  const iso = spoolRecord(findSpools(sbrTree())[0], geom, { gerado: "x" }).iso;
+  const pts = [[iso.start.x * 1000, iso.start.y * 1000, iso.start.z * 1000], ...iso.segs.map((p) => [p.x, p.y, p.z])];
+  assert.ok(sameLine(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), JSON.stringify(pts));
+  assert.deepEqual([iso.ends.ini.conn, iso.ends.fim.conn].map((c) => [c.tipo, c.p.A]), [["flWN", 59], ["flWN", 59]]);
+  assert.deepEqual([iso.balaoTubo, iso.ends.ini.balao, iso.ends.fim.balao], ["1", "2", "2"]);
+  assert.equal(iso.bom[0].len, `${(want / 1000).toFixed(3)} M`);
 });
 
 test("tê: só a linha principal; o ramal vai para os avisos", async () => {

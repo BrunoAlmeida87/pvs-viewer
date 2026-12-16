@@ -241,6 +241,12 @@ def _spool(V, R=7, Rb=35, n=16, wire=False, drop=(), dup=True, conn=(None, None)
             m.ring(at(5), o, 1.5 * R, n)
             m.ring(at(20), o, 3.5 * R, n)
             m.ring(at(35), o, 3.5 * R, n)
+        elif kind == "pescoco":  # como no SBR: pescoço com o Ø do tubo da solda até 15 mm, cone, face a 59 mm
+            m.ring(at(15), o, R, n)
+            m.ring(at(33), o, 1.2 * R, n)
+            m.ring(at(33), o, 2 * R, n)
+            m.ring(at(59), o, 2 * R, n)
+            m.ring(at(59), o, 1.4 * R, n)
     return m.done()
 
 
@@ -304,6 +310,22 @@ class Spools(unittest.TestCase):
         ini, fim = b["ends"] if _near(b["pts"], V, 0.1) else b["ends"][::-1]
         self.assertEqual((ini["conn"], fim["conn"]), ("", "flWN"))
         self.assertEqual(a["avisos"], [])
+
+    def test_weld_neck_flange(self):
+        V = [[0, 0, 0], [1000, 0, 0], [1000, 0, 600]]
+        geom = _spool(V, R=36.5, Rb=208, conn=("pescoco", "pescoco"))
+        cl = SP.centerline(geom)
+        self.assertTrue(_same_line(cl["pts"], V, 0.1), cl["pts"])
+        self.assertEqual([(e["conn"], round(e["avanco"])) for e in cl["ends"]], [("flWN", 59), ("flWN", 59)])
+        want = 1000 + 600 - 2 * 208 + 208 * math.pi / 2
+        self.assertAlmostEqual(cl["developed"], want, delta=0.5)
+        iso = SP.spool_record(SP.find_spools(_sbr_tree())[0], geom, gerado="x")["iso"]
+        pts = [[iso["start"][k] * 1000 for k in "xyz"]] + [[p["x"], p["y"], p["z"]] for p in iso["segs"]]
+        self.assertTrue(_same_line(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), pts)
+        self.assertEqual([(iso["ends"][w]["conn"]["tipo"], iso["ends"][w]["conn"]["p"]["A"]) for w in ("ini", "fim")],
+                         [("flWN", 59), ("flWN", 59)])
+        self.assertEqual([iso["balaoTubo"], iso["ends"]["ini"]["balao"], iso["ends"]["fim"]["balao"]], ["1", "2", "2"])
+        self.assertEqual(iso["bom"][0]["len"], "%.3f M" % (want / 1000))
 
     def test_tee_branch_goes_to_warnings(self):
         V = [[0, 0, 0], [800, 0, 0], [800, 0, 300]]

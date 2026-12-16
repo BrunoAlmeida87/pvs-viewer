@@ -805,29 +805,49 @@ def centerline(geom, box=None):
         avisos.append("Não foi possível achar a linha de centro: a peça não tem bordas circulares de tubo ligadas.")
         return empty
     R, St, P = tube["R"], tube["S"], tube["paths"]
+    Pall = geom["pos"]
+    PP = [[Pall[i] * 1000, Pall[i + 1] * 1000, Pall[i + 2] * 1000] for i in range(0, len(Pall), 3)]
+
+    def walk(main):
+        pts, corners, dev, dirs = polyline(St, main, R)
+        ends = []
+        for e in (0, 1):
+            k = 0 if e == 0 else len(main["st"]) - 1
+            c = St[main["st"][k]]["c"]
+            o = mul(dirs[k], -1) if e == 0 else dirs[k]
+            # até o começo da curva vizinha (ponto de tangência), ou a outra ponta
+            nb = pts[1] if e == 0 else pts[-2]
+            back = vlen(sub(nb, c))
+            if len(pts) > 2:
+                b = corners[0] if e == 0 else corners[-1]
+                back -= b["Rb"] * math.tan(b["th"] / 2) if b["Rb"] > 0 else 3 * R
+            info = end_info(PP, lines, pts, e, c, o, R, back - 0.5)
+            info.update({"c": c, "d": o})
+            ends.append(info)
+        return pts, corners, dev, dirs, ends
+
     main = P[0]
-    pts, corners, dev, dirs = polyline(St, main, R)
+    pts, corners, dev, dirs, ends = walk(main)
+    # Flange de pescoço (WN): o pescoço tem o Ø do tubo; a borda achada é o fim do cone do flange e a solda
+    # (onde o tubo começa) é a próxima borda, logo depois, numa reta curta seguida de outra reta.
+    st, lk = list(main["st"]), list(main["lk"])
+    neck = lambda l, m: l["kind"] == "reta" and l["cost"] < 0.35 * 2 * R and m is not None and m["kind"] == "reta"
+    cut = [False, False]
+    if len(lk) >= 3 and ends[0]["conn"] == "flWN" and neck(lk[0], lk[1]):
+        st, lk, cut[0] = st[1:], lk[1:], True
+    if len(lk) >= 3 and ends[1]["conn"] == "flWN" and neck(lk[-1], lk[-2]):
+        st, lk, cut[1] = st[:-1], lk[:-1], True
+    if any(cut):
+        trimmed = dict(main, st=st, lk=lk, dev=sum(l["cost"] for l in lk))
+        res = walk(trimmed)
+        if all(res[4][e]["conn"] == "flWN" for e in (0, 1) if cut[e]):
+            main = trimmed
+            pts, corners, dev, dirs, ends = res
     bends = [b for b in corners if b["Rb"] > 0]
     for o in P[1:]:
         if o["dev"] >= 2 * R:
             avisos.append("Ramal ou trecho fora da linha principal: %s mm a partir de %s (só a linha principal entra no isométrico)."
                           % (fmt_mm(o["dev"]), fmt_pt(St[o["st"][0]]["c"])))
-    Pall = geom["pos"]
-    PP = [[Pall[i] * 1000, Pall[i + 1] * 1000, Pall[i + 2] * 1000] for i in range(0, len(Pall), 3)]
-    ends = []
-    for e in (0, 1):
-        k = 0 if e == 0 else len(main["st"]) - 1
-        c = St[main["st"][k]]["c"]
-        o = mul(dirs[k], -1) if e == 0 else dirs[k]
-        # até o começo da curva vizinha (ponto de tangência), ou a outra ponta
-        nb = pts[1] if e == 0 else pts[-2]
-        back = vlen(sub(nb, c))
-        if len(pts) > 2:
-            b = corners[0] if e == 0 else corners[-1]
-            back -= b["Rb"] * math.tan(b["th"] / 2) if b["Rb"] > 0 else 3 * R
-        info = end_info(PP, lines, pts, e, c, o, R, back - 0.5)
-        info.update({"c": c, "d": o})
-        ends.append(info)
     # rD: raio de curvatura ÷ Ø externo
     # (só as curvas firmes: tangentes iguais e 10° ou mais; nas outras o raio é mal definido). É o raio geral
     # do isométrico; cada curva leva também o seu raio (corners[k]["Rb"], 0 quando não se sabe).
@@ -892,8 +912,9 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
         if re.search(r"REDUC|\bTEE\b|\bT[ÊE]\b|FLANGE|ELBOW|CURVA", o, re.I):
             avisos.append("Peça separada na mesma linha: %s (não entra no isométrico)." % o)
     pts, od = cl["pts"], cl["od"]
-    ends = {"ini": blank_end("1"), "fim": blank_end("2")}
+    ends = {"ini": blank_end(""), "fim": blank_end("")}
     pontas = []
+    ipts = list(pts)  # pontos do isométrico: no flange de pescoço, a ponta é a face do flange (como no documento)
     for e, w in enumerate(("ini", "fim")):
         en = cl["ends"][e]
         if not en:
@@ -906,17 +927,27 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
                        "face": [rnd(v, 1) for v in en["face"]],
                        "conexao": {"tipo": en["conn"], "diametro": rnd(en["diametro"], 1), "avanco": rnd(en["avanco"], 1),
                                    "sextavado": rnd(en["sextavado"], 1)}})
+        if en["conn"] == "flWN" and en["avanco"] > 0 and pts:
+            ipts[0 if e == 0 else -1] = en["face"]
+            ends[w]["conn"]["p"] = {"A": rnd(en["avanco"], 1)}  # face de vedação → solda (o isométrico desconta no corte)
     bom = []
     if od:
         bom.append({"item": "1", "desc": "TUBO OD%s" % fmt_mm(od).replace(".", ""), "nd": "", "ref": "",
                     "len": "%.3f M" % rnd(cl["developed"] / 1000, 3)})
-        conns = {}
-        for en in cl["ends"]:
+        conns, keys = {}, {}
+        for e, en in enumerate(cl["ends"]):
             if en and en["conn"]:
                 k = CONN_DESC.get(en["conn"], en["conn"]) + " OD%s" % fmt_mm(od).replace(".", "")
                 conns[k] = conns.get(k, 0) + 1
+                keys[e] = k
+        item = {}
         for k, n in conns.items():
-            bom.append({"item": str(len(bom) + 1), "desc": k + " (PELA GEOMETRIA)", "nd": "", "ref": "", "len": str(n)})
+            item[k] = str(len(bom) + 1)
+            bom.append({"item": item[k], "desc": k + " (PELA GEOMETRIA)", "nd": "", "ref": "", "len": str(n)})
+        # balões = número do item da lista: o tubo é o 1; cada ponta, o item da sua conexão
+        for e, w in enumerate(("ini", "fim")):
+            if e in keys:
+                ends[w]["balao"] = item[keys[e]]
     linha = spool["linha"]
     iso = {
         "header": {"item": spool["item"], "issue": "", "line": linha, "idno": re.sub(r"^LPR-", "", linha, flags=re.I),
@@ -926,10 +957,11 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
         "od": rnd(od, 1),
         "rD": rnd(cl["rD"], 2) if cl["rD"] else 2.5,
         "lmin": "",
-        "start": {"x": rnd(pts[0][0] / 1000, 4), "y": rnd(pts[0][1] / 1000, 4), "z": rnd(pts[0][2] / 1000, 4)}
+        "start": {"x": rnd(ipts[0][0] / 1000, 4), "y": rnd(ipts[0][1] / 1000, 4), "z": rnd(ipts[0][2] / 1000, 4)}
         if pts else {"x": "", "y": "", "z": ""},
-        "segs": _segs(pts, cl["corners"]) if len(pts) > 1 else [{"src": "lg", "len": "", "ang": "", "to": ""}],
+        "segs": _segs(ipts, cl["corners"]) if len(pts) > 1 else [{"src": "lg", "len": "", "ang": "", "to": ""}],
         "ends": ends,
+        "balaoTubo": "1" if od else "",
         "opts": {"bendLabels": True, "legDims": True, "hatch": True, "ptNums": False, "ptCoords": False, "bendZ": True},
         "v": 4,
         "origem": {"spool": spool["id"], "modelo": modelo, "gerado": gerado, "desenvolvido": rnd(cl["developed"], 1),

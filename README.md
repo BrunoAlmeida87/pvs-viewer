@@ -237,7 +237,12 @@ As propriedades só têm `libelle` e `part_objectid`; o resto sai da malha da pe
   desenvolvido** (vai para a lista de materiais: `TUBO OD14`, em metros);
 - **pontas** = centro exato da borda circular da ponta do tubo. A conexão da ponta é estimada pelo que há em volta
   (porca sextavada → brasagem; flange com o tubo entrando → sobreposto; senão de pescoço) e sempre gera um aviso
-  "confira"; a face externa, a direção e as medidas da conexão ficam em `iso.origem.pontas`;
+  "confira"; a face externa, a direção e as medidas da conexão ficam em `iso.origem.pontas`. No **flange de
+  pescoço**, como nos documentos de fabricação: o tubo termina na solda (o pescoço do flange tem o Ø do tubo; a borda
+  da solda é a seguinte depois do fim do cone), a ponta do isométrico é a **face do flange** e `conn.p.A` = face →
+  solda (o isométrico cota face → solda, solda → canto e o total, e desconta A no corte). Conferido com o documento do
+  P4164595: cantos, ângulos, raio 2,85D, Bending data, coordenadas das faces e tubo 2,016 m iguais;
+- **balões** = número do item da lista (tubo = 1; cada ponta, o item da sua conexão);
 - **avisos** (para conferir): ramais/tês (só a linha principal entra no isométrico),
   linha de centro que não cobre a caixa envolvente da peça, reduções e outras peças separadas na mesma linha.
 - Cabeçalho: `item` = código sem `SMB-`, `line` = a linha (`LPR-…`), `idno` = a linha sem `LPR-`. Coordenadas do
@@ -245,7 +250,7 @@ As propriedades só têm `libelle` e `part_objectid`; o resto sai da malha da pe
 
 No SBR inteiro (9.925 spools), 96% saem sem alerta; os ~4% restantes (386) pedem conferência (ramais reais, peças
 além do tubo, linha de centro que não cobre a caixa envolvente). O desenvolvido calculado pelo isométrico bate com o
-do modelo em 1 mm ou menos em 98,8% dos spools; passa de 20 mm em 7, que têm curvas sem raio medido (o raio geral entra
+do modelo em 1 mm ou menos em 98,8% dos spools; passa de 20 mm em 8, que têm curvas sem raio medido (o raio geral entra
 no lugar).
 
 O mesmo em linha de comando, direto na pasta do modelo (lê o `.pvs` e os `.ol`, em paralelo; uns 3–4 minutos no SBR).

@@ -604,20 +604,39 @@ export function centerline(geom, box = null) {
   const { arcs, lines } = arcsAndLines(V, chains(V, S));
   const tube = tubeOf(ringsOf(arcs), V, S);
   if (!tube) { avisos.push("Não foi possível achar a linha de centro: a peça não tem bordas circulares de tubo ligadas."); return empty; }
-  const { R, S: St, paths: P } = tube, main = P[0];
-  const { pts, corners, dev, dirs } = polyline(St, main, R);
+  const { R, S: St, paths: P } = tube;
+  const A = geom.pos, PP = [];
+  for (let i = 0; i < A.length; i += 3) PP.push([A[i] * 1000, A[i + 1] * 1000, A[i + 2] * 1000]);
+  const walk = (main) => {
+    const { pts, corners, dev, dirs } = polyline(St, main, R);
+    const ends = [0, 1].map((e) => {
+      const k = e === 0 ? 0 : main.st.length - 1, c = St[main.st[k]].c, o = e === 0 ? mul(dirs[k], -1) : dirs[k];
+      // até o começo da curva vizinha (ponto de tangência), ou a outra ponta
+      let back = vlen(sub(e === 0 ? pts[1] : pts[pts.length - 2], c));
+      if (pts.length > 2) { const b = e === 0 ? corners[0] : corners[corners.length - 1]; back -= b.Rb > 0 ? b.Rb * Math.tan(b.th / 2) : 3 * R; }
+      return { ...endInfo(PP, lines, pts, e, c, o, R, back - 0.5), c, d: o };
+    });
+    return { pts, corners, dev, dirs, ends };
+  };
+  let main = P[0];
+  let { pts, corners, dev, ends } = walk(main);
+  // Flange de pescoço (WN): o pescoço tem o Ø do tubo; a borda achada é o fim do cone do flange e a solda
+  // (onde o tubo começa) é a próxima borda, logo depois, numa reta curta seguida de outra reta.
+  {
+    let st = [...main.st], lk = [...main.lk];
+    const neck = (l, m) => l.kind === "reta" && l.cost < 0.35 * 2 * R && m && m.kind === "reta";
+    const cut = [false, false];
+    if (lk.length >= 3 && ends[0].conn === "flWN" && neck(lk[0], lk[1])) { st = st.slice(1); lk = lk.slice(1); cut[0] = true; }
+    if (lk.length >= 3 && ends[1].conn === "flWN" && neck(lk[lk.length - 1], lk[lk.length - 2])) { st = st.slice(0, -1); lk = lk.slice(0, -1); cut[1] = true; }
+    if (cut[0] || cut[1]) {
+      const trimmed = { ...main, st, lk, dev: lk.reduce((s, l) => s + l.cost, 0) };
+      const res = walk(trimmed);
+      if ([0, 1].every((e) => !cut[e] || res.ends[e].conn === "flWN")) { main = trimmed; ({ pts, corners, dev, ends } = res); }
+    }
+  }
   const bends = corners.filter((b) => b.Rb > 0);
   for (const o of P.slice(1)) if (o.dev >= 2 * R)
     avisos.push(`Ramal ou trecho fora da linha principal: ${fmtMM(o.dev)} mm a partir de ${fmtPt(St[o.st[0]].c)} (só a linha principal entra no isométrico).`);
-  const A = geom.pos, PP = [];
-  for (let i = 0; i < A.length; i += 3) PP.push([A[i] * 1000, A[i + 1] * 1000, A[i + 2] * 1000]);
-  const ends = [0, 1].map((e) => {
-    const k = e === 0 ? 0 : main.st.length - 1, c = St[main.st[k]].c, o = e === 0 ? mul(dirs[k], -1) : dirs[k];
-    // até o começo da curva vizinha (ponto de tangência), ou a outra ponta
-    let back = vlen(sub(e === 0 ? pts[1] : pts[pts.length - 2], c));
-    if (pts.length > 2) { const b = e === 0 ? corners[0] : corners[corners.length - 1]; back -= b.Rb > 0 ? b.Rb * Math.tan(b.th / 2) : 3 * R; }
-    return { ...endInfo(PP, lines, pts, e, c, o, R, back - 0.5), c, d: o };
-  });
   // rD: raio de curvatura ÷ Ø externo (só as curvas firmes: tangentes iguais e 10° ou mais). É o raio geral do
   // isométrico; cada curva leva também o seu raio (corners[k].Rb, 0 quando não se sabe).
   let rs = bends.filter((b) => b.firme).map((b) => b.Rb / (2 * R));
@@ -652,7 +671,8 @@ export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado 
   const avisos = [...cl.avisos];
   for (const o of spool.outras || []) if (/REDUC|\bTEE\b|\bT[ÊE]\b|FLANGE|ELBOW|CURVA/i.test(o)) avisos.push(`Peça separada na mesma linha: ${o} (não entra no isométrico).`);
   const { pts, od } = cl;
-  const ends = { ini: blankEnd("1"), fim: blankEnd("2") }, pontas = [];
+  const ends = { ini: blankEnd(""), fim: blankEnd("") }, pontas = [];
+  const ipts = [...pts]; // pontos do isométrico: no flange de pescoço, a ponta é a face do flange (como no documento)
   ["ini", "fim"].forEach((w, e) => {
     const en = cl.ends[e];
     if (!en) return;
@@ -661,14 +681,20 @@ export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado 
     if (en.nota) avisos.push(`Ponta ${e === 0 ? "inicial" : "final"}: ${en.nota} (estimado pela geometria; confira).`);
     pontas.push({ ponto: en.c.map((v) => rnd(v, 1)), direcao: en.d.map((v) => rnd(v, 4)), face: en.face.map((v) => rnd(v, 1)),
       conexao: { tipo: en.conn, diametro: rnd(en.diametro, 1), avanco: rnd(en.avanco, 1), sextavado: rnd(en.sextavado, 1) } });
+    if (en.conn === "flWN" && en.avanco > 0 && pts.length) {
+      ipts[e === 0 ? 0 : ipts.length - 1] = en.face;
+      ends[w].conn.p = { A: rnd(en.avanco, 1) }; // face de vedação → solda (o isométrico desconta no corte)
+    }
   });
   const bom = [];
   if (od) {
     const odTxt = fmtMM(od).replace(/\./g, "");
     bom.push({ item: "1", desc: `TUBO OD${odTxt}`, nd: "", ref: "", len: `${rnd(cl.developed / 1000, 3).toFixed(3)} M` });
-    const conns = new Map();
-    for (const en of cl.ends) if (en && en.conn) { const k = `${CONN_DESC[en.conn] || en.conn} OD${odTxt}`; conns.set(k, (conns.get(k) || 0) + 1); }
-    for (const [k, n] of conns) bom.push({ item: String(bom.length + 1), desc: `${k} (PELA GEOMETRIA)`, nd: "", ref: "", len: String(n) });
+    const conns = new Map(), keys = {}, item = {};
+    cl.ends.forEach((en, e) => { if (en && en.conn) { const k = `${CONN_DESC[en.conn] || en.conn} OD${odTxt}`; conns.set(k, (conns.get(k) || 0) + 1); keys[e] = k; } });
+    for (const [k, n] of conns) { item[k] = String(bom.length + 1); bom.push({ item: item[k], desc: `${k} (PELA GEOMETRIA)`, nd: "", ref: "", len: String(n) }); }
+    // balões = número do item da lista: o tubo é o 1; cada ponta, o item da sua conexão
+    ["ini", "fim"].forEach((w, e) => { if (keys[e]) ends[w].balao = item[keys[e]]; });
   }
   const linha = spool.linha;
   const iso = {
@@ -678,14 +704,15 @@ export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado 
     od: rnd(od, 1),
     rD: cl.rD ? rnd(cl.rD, 2) : 2.5,
     lmin: "",
-    start: pts.length ? { x: rnd(pts[0][0] / 1000, 4), y: rnd(pts[0][1] / 1000, 4), z: rnd(pts[0][2] / 1000, 4) } : { x: "", y: "", z: "" },
+    start: pts.length ? { x: rnd(ipts[0][0] / 1000, 4), y: rnd(ipts[0][1] / 1000, 4), z: rnd(ipts[0][2] / 1000, 4) } : { x: "", y: "", z: "" },
     // segs[k] = ponto final do trecho k; r = raio (mm) da curva no começo do trecho (canto pts[k])
-    segs: pts.length > 1 ? pts.slice(1).map((p, k) => {
+    segs: pts.length > 1 ? ipts.slice(1).map((p, k) => {
       const s = { src: "pt", x: rnd(p[0], 1), y: rnd(p[1], 1), z: rnd(p[2], 1) }, Rb = k > 0 ? cl.corners[k - 1].Rb : 0;
       if (Rb > 0) s.r = rnd(Rb, 1);
       return s;
     }) : [{ src: "lg", len: "", ang: "", to: "" }],
     ends,
+    balaoTubo: od ? "1" : "",
     opts: { bendLabels: true, legDims: true, hatch: true, ptNums: false, ptCoords: false, bendZ: true },
     v: 4,
     origem: { spool: spool.id, modelo, gerado, desenvolvido: rnd(cl.developed, 1),
