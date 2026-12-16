@@ -242,6 +242,11 @@ As propriedades só têm `libelle` e `part_objectid`; o resto sai da malha da pe
   da solda é a seguinte depois do fim do cone), a ponta do isométrico é a **face do flange** e `conn.p.A` = face →
   solda (o isométrico cota face → solda, solda → canto e o total, e desconta A no corte). Conferido com o documento do
   P4164595: cantos, ângulos, raio 2,85D, Bending data, coordenadas das faces e tubo 2,016 m iguais;
+- **conector de brasagem** (porca): nos documentos a ponta fica na face de vedação, além do fim do tubo. Essa
+  distância é do catálogo do conector e não está no modelo; vem da tabela `BRA_A` (por Ø externo; por enquanto
+  OD36 = 8 mm, conferido com o P4148188). Ø fora da tabela: a ponta fica no fim do tubo, com aviso;
+- **sentido**: o spool começa pela ponta mais baixa (Z), como nos documentos conferidos;
+- **"BRA"** dos documentos não é brasagem (aparece também em spool de aço com flanges): o export não marca;
 - **balões** = número do item da lista (tubo = 1; cada ponta, o item da sua conexão);
 - **avisos** (para conferir): ramais/tês (só a linha principal entra no isométrico),
   linha de centro que não cobre a caixa envolvente da peça, reduções e outras peças separadas na mesma linha.

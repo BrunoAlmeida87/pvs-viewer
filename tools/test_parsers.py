@@ -321,11 +321,14 @@ class Spools(unittest.TestCase):
         self.assertAlmostEqual(cl["developed"], want, delta=0.5)
         iso = SP.spool_record(SP.find_spools(_sbr_tree())[0], geom, gerado="x")["iso"]
         pts = [[iso["start"][k] * 1000 for k in "xyz"]] + [[p["x"], p["y"], p["z"]] for p in iso["segs"]]
-        self.assertTrue(_same_line(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), pts)
+        self.assertTrue(_near(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), pts)  # começa pela ponta mais baixa
         self.assertEqual([(iso["ends"][w]["conn"]["tipo"], iso["ends"][w]["conn"]["p"]["A"]) for w in ("ini", "fim")],
                          [("flWN", 59), ("flWN", 59)])
         self.assertEqual([iso["balaoTubo"], iso["ends"]["ini"]["balao"], iso["ends"]["fim"]["balao"]], ["1", "2", "2"])
         self.assertEqual(iso["bom"][0]["len"], "%.3f M" % (want / 1000))
+        for W in (V, V[::-1]):  # desenhado num sentido ou no outro, começa pela ponta mais baixa
+            c2 = SP.centerline(_spool(W, R=36.5, Rb=208, conn=("pescoco", "pescoco")))
+            self.assertTrue(_near(c2["pts"], V, 0.1), c2["pts"])
 
     def test_tee_branch_goes_to_warnings(self):
         V = [[0, 0, 0], [800, 0, 0], [800, 0, 300]]
@@ -370,11 +373,13 @@ class Spools(unittest.TestCase):
         self.assertEqual((iso["od"], iso["rD"], iso["v"]), (36, 2.5, 4))
         pts = [[iso["start"][k] * 1000 for k in "xyz"]] + [[p["x"], p["y"], p["z"]] for p in iso["segs"]]
         self.assertTrue(all(p["src"] == "pt" for p in iso["segs"]))
-        self.assertTrue(_same_line(pts, V, 0.1), pts)
+        VB = [[51992, 1100, 5360], V[1], V[2]]  # brasagem OD36: a ponta fica 8 mm além do fim do tubo (BRA_A)
+        self.assertTrue(_same_line(pts, VB, 0.1), pts)
         # raio de cada curva no começo do trecho seguinte (mm); o primeiro trecho não tem curva
         self.assertEqual([p.get("r") for p in iso["segs"]], [None, 90])
-        ini, fim = (iso["ends"]["ini"], iso["ends"]["fim"]) if _near(pts, V, 0.1) else (iso["ends"]["fim"], iso["ends"]["ini"])
-        self.assertEqual((ini["conn"]["tipo"], ini["bra"], fim["conn"]["tipo"], ini["tag"]), ("bra", True, "", ""))
+        ini, fim = (iso["ends"]["ini"], iso["ends"]["fim"]) if _near(pts, VB, 0.1) else (iso["ends"]["fim"], iso["ends"]["ini"])
+        self.assertEqual((ini["conn"]["tipo"], ini["bra"], fim["conn"]["tipo"], ini["tag"]), ("bra", False, "", ""))
+        self.assertEqual(ini["conn"]["p"], {"A": 8.0})
         L = 300 + 400 - 2 * 90 + 90 * math.pi / 2
         self.assertEqual([(b["item"], b["desc"], b["len"]) for b in iso["bom"]],
                          [("1", "TUBO OD36", "%.3f M" % (L / 1000)), ("2", "CONECTOR COM PORCA (BRASAGEM) OD36 (PELA GEOMETRIA)", "1")])

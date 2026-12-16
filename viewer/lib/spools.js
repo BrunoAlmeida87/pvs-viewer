@@ -634,6 +634,8 @@ export function centerline(geom, box = null) {
       if ([0, 1].every((e) => !cut[e] || res.ends[e].conn === "flWN")) { main = trimmed; ({ pts, corners, dev, ends } = res); }
     }
   }
+  // como nos documentos de fabricação: o spool começa pela ponta mais baixa (Z)
+  if (pts.length > 1 && pts[0][2] > pts[pts.length - 1][2] + 0.5) { pts = [...pts].reverse(); corners = [...corners].reverse(); ends = [...ends].reverse(); }
   const bends = corners.filter((b) => b.Rb > 0);
   for (const o of P.slice(1)) if (o.dev >= 2 * R)
     avisos.push(`Ramal ou trecho fora da linha principal: ${fmtMM(o.dev)} mm a partir de ${fmtPt(St[o.st[0]].c)} (só a linha principal entra no isométrico).`);
@@ -664,6 +666,10 @@ export function centerline(geom, box = null) {
 // ------------------------------------------------------------------ isométrico (formato do Vladimir, v4)
 const blankEnd = (balao) => ({ balao, tag: "", bra: false, coords: true, conn: { tipo: "", lib: "", p: {} } });
 const CONN_DESC = { bra: "CONECTOR COM PORCA (BRASAGEM)", flSO: "FLANGE SOBREPOSTO", flWN: "FLANGE DE PESCOÇO" };
+// Conector com porca (brasagem): nos documentos a ponta fica além do fim do tubo, na face de vedação. Essa
+// distância (mm) vem do catálogo do conector e não está no modelo (o conector é um bloco simplificado):
+// por Ø externo, dos documentos conferidos. Ø fora da tabela: a ponta fica no fim do tubo, com aviso.
+export const BRA_A = { 36: 8 }; // OD36: documento do P4148188 (cota 8; coordenadas das pontas conferidas)
 
 // Um spool (de findSpools) + a geometria da peça -> registro do pacote.
 export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado = new Date().toISOString(), box = null } = {}) {
@@ -677,13 +683,18 @@ export function spoolRecord(spool, geom, { modelo = "", assinatura = "", gerado 
     const en = cl.ends[e];
     if (!en) return;
     ends[w].conn.tipo = en.conn;
-    ends[w].bra = en.conn === "bra";
     if (en.nota) avisos.push(`Ponta ${e === 0 ? "inicial" : "final"}: ${en.nota} (estimado pela geometria; confira).`);
     pontas.push({ ponto: en.c.map((v) => rnd(v, 1)), direcao: en.d.map((v) => rnd(v, 4)), face: en.face.map((v) => rnd(v, 1)),
       conexao: { tipo: en.conn, diametro: rnd(en.diametro, 1), avanco: rnd(en.avanco, 1), sextavado: rnd(en.sextavado, 1) } });
     if (en.conn === "flWN" && en.avanco > 0 && pts.length) {
       ipts[e === 0 ? 0 : ipts.length - 1] = en.face;
       ends[w].conn.p = { A: rnd(en.avanco, 1) }; // face de vedação → solda (o isométrico desconta no corte)
+    } else if (en.conn === "bra" && pts.length) {
+      const A = BRA_A[Math.round(od)];
+      if (A) {
+        ipts[e === 0 ? 0 : ipts.length - 1] = addv(en.c, mul(en.d, A));
+        ends[w].conn.p = { A }; // face de vedação → fim do tubo
+      } else avisos.push(`Ponta ${e === 0 ? "inicial" : "final"}: conector de brasagem OD${fmtMM(od)} sem a distância até a face de vedação na tabela; a ponta ficou no fim do tubo.`);
     }
   });
   const bom = [];

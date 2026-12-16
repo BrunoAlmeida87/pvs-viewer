@@ -148,10 +148,15 @@ test("flange de pescoço: o tubo termina na solda; no isométrico a ponta é a f
   assert.ok(Math.abs(cl.developed - want) < 0.5, `desenvolvido ${cl.developed} (${want})`);
   const iso = spoolRecord(findSpools(sbrTree())[0], geom, { gerado: "x" }).iso;
   const pts = [[iso.start.x * 1000, iso.start.y * 1000, iso.start.z * 1000], ...iso.segs.map((p) => [p.x, p.y, p.z])];
-  assert.ok(sameLine(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), JSON.stringify(pts));
+  // começa pela ponta mais baixa (Z), como nos documentos
+  assert.ok(near(pts, [[-59, 0, 0], V[1], [1000, 0, 659]], 0.1), JSON.stringify(pts));
   assert.deepEqual([iso.ends.ini.conn, iso.ends.fim.conn].map((c) => [c.tipo, c.p.A]), [["flWN", 59], ["flWN", 59]]);
   assert.deepEqual([iso.balaoTubo, iso.ends.ini.balao, iso.ends.fim.balao], ["1", "2", "2"]);
   assert.equal(iso.bom[0].len, `${(want / 1000).toFixed(3)} M`);
+  for (const W of [V, [...V].reverse()]) { // desenhado num sentido ou no outro, começa pela ponta mais baixa
+    const c2 = centerline(spool(W, { R: 36.5, Rb: 208, conn: ["pescoco", "pescoco"] }));
+    assert.ok(near(c2.pts, V, 0.1), JSON.stringify(c2.pts));
+  }
 });
 
 test("tê: só a linha principal; o ramal vai para os avisos", async () => {
@@ -221,13 +226,16 @@ test("registro do spool e pacote no formato do isométrico", async () => {
   // start em metros; pontos (segs) em mm, absolutos
   const pts = [[iso.start.x * 1000, iso.start.y * 1000, iso.start.z * 1000], ...iso.segs.map((p) => [p.x, p.y, p.z])];
   assert.ok(iso.segs.every((p) => p.src === "pt"));
-  assert.ok(sameLine(pts, V, 0.1), JSON.stringify(pts));
+  // conector de brasagem OD36: a ponta fica na face de vedação, 8 mm além do fim do tubo (BRA_A)
+  const VB = [[51992, 1100, 5360], V[1], V[2]];
+  assert.ok(sameLine(pts, VB, 0.1), JSON.stringify(pts));
   // raio de cada curva no começo do trecho seguinte (mm); o primeiro trecho não tem curva
   assert.deepEqual(iso.segs.map((p) => p.r), [undefined, 90]);
-  const porcaNoInicio = near(pts, V, 0.1);
+  const porcaNoInicio = near(pts, VB, 0.1);
   const ini = porcaNoInicio ? iso.ends.ini : iso.ends.fim, fim = porcaNoInicio ? iso.ends.fim : iso.ends.ini;
   assert.equal(ini.conn.tipo, "bra");
-  assert.equal(ini.bra, true);
+  assert.equal(ini.bra, false); // "BRA" dos documentos não é brasagem: fica para quem faz o isométrico
+  assert.deepEqual(ini.conn.p, { A: 8 });
   assert.equal(fim.conn.tipo, "");
   assert.equal(ini.tag, "");
   const L = 300 + 400 - 2 * 90 + 90 * Math.PI / 2;

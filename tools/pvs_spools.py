@@ -843,6 +843,9 @@ def centerline(geom, box=None):
         if all(res[4][e]["conn"] == "flWN" for e in (0, 1) if cut[e]):
             main = trimmed
             pts, corners, dev, dirs, ends = res
+    # como nos documentos de fabricação: o spool começa pela ponta mais baixa (Z)
+    if len(pts) > 1 and pts[0][2] > pts[-1][2] + 0.5:
+        pts, corners, ends = pts[::-1], corners[::-1], ends[::-1]
     bends = [b for b in corners if b["Rb"] > 0]
     for o in P[1:]:
         if o["dev"] >= 2 * R:
@@ -889,6 +892,10 @@ def blank_end(balao):
 
 
 CONN_DESC = {"bra": "CONECTOR COM PORCA (BRASAGEM)", "flSO": "FLANGE SOBREPOSTO", "flWN": "FLANGE DE PESCOÇO"}
+# Conector com porca (brasagem): nos documentos a ponta fica além do fim do tubo, na face de vedação. Essa
+# distância (mm) vem do catálogo do conector e não está no modelo (o conector é um bloco simplificado):
+# por Ø externo, dos documentos conferidos. Ø fora da tabela: a ponta fica no fim do tubo, com aviso.
+BRA_A = {36: 8.0}  # OD36: documento do P4148188 (cota 8; coordenadas das pontas conferidas)
 
 
 def _segs(pts, corners):
@@ -920,7 +927,6 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
         if not en:
             continue
         ends[w]["conn"]["tipo"] = en["conn"]
-        ends[w]["bra"] = en["conn"] == "bra"
         if en["nota"]:
             avisos.append("Ponta %s: %s (estimado pela geometria; confira)." % ("inicial" if e == 0 else "final", en["nota"]))
         pontas.append({"ponto": [rnd(v, 1) for v in en["c"]], "direcao": [rnd(v, 4) for v in en["d"]],
@@ -930,6 +936,14 @@ def spool_record(spool, geom, modelo="", assinatura="", gerado=None, box=None):
         if en["conn"] == "flWN" and en["avanco"] > 0 and pts:
             ipts[0 if e == 0 else -1] = en["face"]
             ends[w]["conn"]["p"] = {"A": rnd(en["avanco"], 1)}  # face de vedação → solda (o isométrico desconta no corte)
+        elif en["conn"] == "bra" and pts:
+            A = BRA_A.get(int(round(od)))
+            if A:
+                ipts[0 if e == 0 else -1] = addv(en["c"], mul(en["d"], A))
+                ends[w]["conn"]["p"] = {"A": A}  # face de vedação → fim do tubo
+            else:
+                avisos.append("Ponta %s: conector de brasagem OD%s sem a distância até a face de vedação na tabela; a ponta "
+                              "ficou no fim do tubo." % ("inicial" if e == 0 else "final", fmt_mm(od)))
     bom = []
     if od:
         bom.append({"item": "1", "desc": "TUBO OD%s" % fmt_mm(od).replace(".", ""), "nd": "", "ref": "",
