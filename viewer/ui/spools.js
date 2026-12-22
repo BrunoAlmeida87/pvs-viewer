@@ -7,8 +7,7 @@
 // no cartão da seleção e em Ferramentas › Spools no celular. Nada fica guardado além da lista da aba Isométrico.
 import * as THREE from "three";
 import { $, status, saveBytes, fmt, VERSION } from "./util.js";
-import { loadOL } from "../lib/ol.js";
-import { findSpools, spoolRecord, spoolsPackage, geomFromOL } from "../lib/spools.js";
+import { findSpools, spoolsPackage } from "../lib/spools.js";
 
 export function initSpools(app) {
   let all = null; // spools do modelo aberto (calculado na primeira vez que for preciso)
@@ -25,21 +24,61 @@ export function initSpools(app) {
   const base = () => (app.title || "modelo").replace(/\.pvs$/i, "");
 
   // Geometria do spool: o .ol lido direto (sem unir vértices: igual a tools/pvs_spools.py) quando o
-  // modelo veio da pasta original; na pasta convertida, a geometria do visualizador.
+  // modelo veio da pasta original; na pasta convertida, a geometria do visualizador. O cálculo é feito num
+  // worker (lib/spoolworker.js); aqui só se lê o arquivo.
   // A leitura tenta de novo (até 4 vezes, com espera crescente): num servidor, enquanto o modelo ainda carrega,
   // um pedido pode falhar só por excesso de pedidos ao mesmo tempo.
-  async function geometryOf(p) {
-    if (app.access && app.readModelFile) {
-      for (let k = 0; k < 4; k++) {
-        if (k) await new Promise((r) => setTimeout(r, 400 * k));
-        try {
-          const f = await app.readModelFile(app.tree.shapes[p]);
-          if (f) return geomFromOL(loadOL(new Uint8Array(await f.arrayBuffer())));
-        } catch (e) { console.warn("spool: .ol da peça", p, e); }
-      }
+  async function olOf(p) {
+    if (!(app.access && app.readModelFile)) return null;
+    for (let k = 0; k < 4; k++) {
+      if (k) await new Promise((r) => setTimeout(r, 400 * k));
+      try {
+        const f = await app.readModelFile(app.tree.shapes[p]);
+        if (f) return await f.arrayBuffer();
+      } catch (e) { console.warn("spool: .ol da peça", p, e); }
     }
-    return app.canReadGeometry() ? await app.partGeometry(p) : null;
+    return null;
   }
+  // a geometria do visualizador (copiada: o original fica no cache dele)
+  async function viewerGeom(p) {
+    const g = app.canReadGeometry() ? await app.partGeometry(p) : null;
+    return g ? { pos: g.pos.slice(), edges: g.edges ? g.edges.slice() : new Uint32Array(0) } : null;
+  }
+
+  // ------------------------------------------------------------------ workers do cálculo
+  const pool = [];
+  let seq = 0;
+  const waiting = new Map();
+  function worker(k) {
+    if (pool[k]) return pool[k];
+    const w = new Worker(new URL("../lib/spoolworker.js", import.meta.url), { type: "module" });
+    w.onmessage = (e) => { const r = waiting.get(e.data.id); if (r) { waiting.delete(e.data.id); r(e.data); } };
+    w.onerror = (e) => { // the worker itself failed: every pending answer becomes an error
+      for (const [id, r] of waiting) if (r.worker === w) { waiting.delete(id); r({ id, error: e.message || "falha no cálculo" }); }
+      pool[k] = null;
+    };
+    return (pool[k] = w);
+  }
+  function compute(k, spool, opts, input) {
+    return new Promise((resolve) => {
+      const id = ++seq, w = worker(k);
+      resolve.worker = w;
+      waiting.set(id, resolve);
+      w.postMessage({ id, spool, opts, ...input }, input.ol ? [input.ol] : input.geom ? [input.geom.pos.buffer, input.geom.edges.buffer] : []);
+    });
+  }
+  // O registro de um spool: pelo .ol; se ele não for legível, pela geometria do visualizador; senão, vazio.
+  async function recordOf(k, s, opts) {
+    const ol = await olOf(s.part);
+    let r = ol ? await compute(k, s, opts, { ol }) : null;
+    if (!r || r.error) {
+      if (r?.error) console.warn("spool: cálculo pelo .ol", s.id, r.error);
+      r = await compute(k, s, opts, { geom: await viewerGeom(s.part) });
+    }
+    if (r.error) throw new Error(`spool ${s.id}: ${r.error}`);
+    return r;
+  }
+
   function boxOf(p) {
     const B = app.partBoxes && app.partBoxes();
     if (!B) return null;
@@ -91,40 +130,59 @@ export function initSpools(app) {
   app.on("model", () => { all = null; clearLines(); });
 
   // ------------------------------------------------------------------ exportar
+  // botão "Parar" enquanto calcula (no PC e no celular, onde a barra de status não aparece)
+  let stopBtn = null;
+  const showStop = (on, onClick) => {
+    if (!stopBtn) {
+      stopBtn = Object.assign(document.createElement("button"), { id: "spoolStop", type: "button", textContent: "Parar spools" });
+      document.body.append(stopBtn);
+    }
+    stopBtn.onclick = onClick;
+    stopBtn.hidden = !on;
+  };
   let busy = false;
   async function run(list, label, { salvar = true } = {}) {
-    if (busy) return;
+    if (busy) { status("Os spools ainda estão sendo calculados: espere terminar ou use Parar."); return; }
     if (!app.tree) { status("Abra um modelo para exportar os spools."); return; }
     if (!list.length) { status("Nenhum spool de tubulação aqui (peças com “SPOOL” no nome, como SMB-P… - PIPING SPOOL…)."); return; }
     if (!salvar && list.length > 300 && !confirm(`Calcular o isométrico de ${fmt(list.length)} spools pode levar alguns minutos. Continuar?\n(Para menos, selecione uma linha ou um pacote.)`)) return;
     busy = true;
+    let stop = false;
+    if (list.length > 1) showStop(true, () => { stop = true; });
     try {
       const modelo = app.title || "", assinatura = app.modelSignature, gerado = new Date().toISOString();
-      const recs = [];
-      let semGeo = 0;
-      for (let k = 0; k < list.length; k++) {
-        const s = list[k], geom = await geometryOf(s.part);
-        if (!geom) semGeo++;
-        recs.push(spoolRecord(s, geom, { modelo, assinatura, gerado, box: boxOf(s.part) }));
-        if (k % 10 === 9 || k === list.length - 1) {
-          status(`Spools: ${fmt(k + 1)}/${fmt(list.length)}`);
-          await new Promise((r) => setTimeout(r));
+      const recs = new Array(list.length);
+      let semGeo = 0, done = 0, next = 0;
+      // alguns workers em paralelo; cada um pega o próximo spool da lista (a ordem do pacote não muda)
+      const n = Math.max(1, Math.min(list.length, 4, (navigator.hardwareConcurrency || 2) - 1));
+      await Promise.all(Array.from({ length: n }, async (_, k) => {
+        while (!stop && next < list.length) {
+          const i = next++, s = list[i];
+          const r = await recordOf(k, s, { modelo, assinatura, gerado, box: boxOf(s.part) });
+          recs[i] = r.record;
+          if (!r.geometry) semGeo++;
+          done++;
+          if (done % 10 === 0 || done === list.length) status(`Spools: ${fmt(done)}/${fmt(list.length)}`);
         }
-      }
-      const pacote = spoolsPackage(recs, { modelo, gerado, programa: `Visualizador PVS ${VERSION}` });
-      const name = `spools-${base()}${label ? "-" + label : ""}.json`;
+      }));
+      const feitos = recs.filter(Boolean);
+      if (stop && !feitos.length) { status("Spools: interrompido antes do primeiro."); return; }
+      const parcial = stop ? `-parcial-${feitos.length}-de-${list.length}` : "";
+      const pacote = spoolsPackage(feitos, { modelo, gerado, programa: `Visualizador PVS ${VERSION}` });
+      const name = `spools-${base()}${label ? "-" + label : ""}${parcial}.json`;
       const where = salvar ? await saveBytes(name, new TextEncoder().encode(JSON.stringify(pacote, null, 1)),
         { description: "Spools (JSON)", mime: "application/json", ext: "json" }) : null;
-      drawLines(recs);
-      const avisos = recs.filter(alerta).length;
-      app.sendSpools(pacote, { nome: name, abrir: recs.length === 1 ? recs[0].id : null });
-      status((salvar || recs.length > 1 ? `${fmt(recs.length)} spool(s) enviados ao Isométrico` : `Isométrico do spool ${recs[0].id}`) + (where ? ` e salvos em ${where}` : "") +
+      drawLines(feitos);
+      const avisos = feitos.filter(alerta).length;
+      app.sendSpools(pacote, { nome: name, abrir: feitos.length === 1 ? feitos[0].id : null });
+      status((stop ? `Interrompido: ${fmt(feitos.length)} de ${fmt(list.length)} spool(s) calculados · ` : "") +
+        (salvar || feitos.length > 1 ? `${fmt(feitos.length)} spool(s) enviados ao Isométrico` : `Isométrico do spool ${feitos[0].id}`) + (where ? ` e salvos em ${where}` : "") +
         (avisos ? ` · ${fmt(avisos)} para conferir (em laranja no modelo; veja os avisos na lista)` : "") +
         (semGeo ? ` · ${fmt(semGeo)} sem geometria (abra a pasta do modelo para ter o traçado)` : "") + ".");
     } catch (e) {
       status(`Erro ao ${salvar ? "exportar" : "calcular"} spools: ${e.message}`);
       console.error(e);
-    } finally { busy = false; }
+    } finally { busy = false; showStop(false); }
   }
   const labelOf = (nodes, list) => (list.length === 1 ? list[0].id : nodes.length ? "selecao" : "visiveis").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60);
 

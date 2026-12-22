@@ -1,6 +1,7 @@
 # Builds the Windows desktop app (Electron, portable .exe).
 #  - every push to main that changes the viewer or the desktop app, and "Run workflow" in the
-#    Actions tab: the .exe is attached to the run as an artifact (VisualizadorPVS-windows);
+#    Actions tab: the portable .exe and the zipped folder (opens faster: nothing to extract at each start)
+#    are attached to the run as an artifact (VisualizadorPVS-windows);
 #  - pushing a tag v* (e.g. v1.2.0): also creates a Release with the .exe, version = tag.
 # No model data is in the repository, so none goes into the executable.
 name: Executável desktop (Windows)
@@ -52,7 +53,7 @@ jobs:
         shell: bash
         run: |
           npm run copy
-          npx electron-builder --win portable --publish never --config.win.signAndEditExecutable=true
+          npx electron-builder --win portable zip --publish never --config.win.signAndEditExecutable=true
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
@@ -60,7 +61,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VisualizadorPVS-windows
-          path: desktop/dist/*.exe
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
           if-no-files-found: error
 
   release:
@@ -83,9 +86,9 @@ jobs:
         # a Release made on the GitHub site (which also creates the tag) just gets the .exe attached
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.exe --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.zip --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.exe \
+            gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.zip \
               --title "Visualizador PVS $GITHUB_REF_NAME" \
-              --notes "Executável portátil para Windows (não precisa instalar). Abra e escolha a pasta do modelo (.pvs + .ol), ou arraste a pasta sobre o .exe."
+              --notes "Windows 10/11, não precisa instalar. VisualizadorPVS-…exe: um arquivo só (extrai ~110 MB a cada abertura). VisualizadorPVS-…-pasta.zip: extraia uma vez e abra Visualizador PVS.exe (abre mais rápido). Escolha a pasta do modelo (.pvs + .ol), ou arraste a pasta sobre o .exe."
           fi

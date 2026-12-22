@@ -331,6 +331,37 @@ plano e uma etapa de build só na publicação do site.
 - **Não mudou:** o aplicativo desktop continua usando o código-fonte (a CSP dele já vinha pelo cabeçalho); os
   endereços do site são os mesmos.
 
+#### Lote 21 — Spools num worker, com Parar; aviso ao sair também no desktop; ZIP do programa
+- **Spools fora da página** (`lib/spoolworker.js`, `ui/spools.js`): o cálculo de cada spool vai para até 4 workers
+  em paralelo (a página só lê o `.ol` ou copia a geometria); botão **Parar spools** enquanto calcula (no celular
+  também), que entrega o que já foi feito (`…-parcial-N-de-M.json`); um segundo pedido durante o cálculo diz para
+  esperar (antes era ignorado sem aviso). Um `.ol` que o worker não lê cai para a geometria do visualizador, como
+  antes.
+- **Aviso de trabalho não salvo no desktop** (pendência do lote 14): `main.js` responde `will-prevent-unload` com um
+  diálogo próprio (**Sair mesmo assim** / **Ficar**) e `ui/unsaved.js` passa a valer também lá. Antes, no desktop,
+  fechar ou abrir outro modelo descartava medições, marcações e manequins sem perguntar.
+- **ZIP com a pasta do programa** ao lado do `.exe` portátil (`desktop.yml`, `package.json`): o portátil extrai
+  ~110 MB para a pasta temporária a cada abertura; o ZIP é extraído uma vez. O Release de uma tag leva os dois.
+- **Cópia do Isométrico** (`tools/sync_isometrico.py`): o cabeçalho registra o commit copiado; o ícone grande
+  aponta para o do visualizador (antes dava 404); `tools/test_sync_isometrico.py` confere os ajustes.
+- **Verificado:**
+  - `desktop/test-electron/smoke.js` (novo, `npm run test:electron`; job `electron` no workflow Testes, Linux com
+    tela virtual), Electron 44 com o `main.js` de verdade e o modelo de exemplo: abre, calcula um spool no worker,
+    sem erros no console; com uma medição não salva, fechar pergunta, “Ficar” mantém e “Sair” fecha. Com o
+    `main.js`/`unsaved.js` anteriores, a mesma janela fechou sem perguntar.
+  - Teste no navegador “Ver isométrico” (site montado e código-fonte) e teste do worker em Node com os casos de
+    paridade (mesmo registro; registro vazio sem geometria; erro, não queda, com `.ol` danificado).
+  - ZIP gerado aqui com `electron-builder --win zip` (154 MB): contém `Visualizador PVS.exe` e o `app.asar` com
+    `main.js`, `preload.js`, `security.js`, `mobile-export.js`, `start.js` e `spoolworker.js`. **Não executado no
+    Windows.**
+
+#### Lote 22 — Exportar para o celular: desktop e navegador conferidos um contra o outro
+- **Mudou:** `desktop/test/mobile-export-parity.test.js`: com o modelo de exemplo, `desktop/mobile-export.js`
+  (pasta) e `lib/browser-mobile-export.js` (ZIP) gravam os mesmos arquivos, byte a byte, para 3 seleções.
+- **Por quê assim:** as duas cópias do filtro de blocos (~60 linhas) continuam; juntá-las faria o processo principal
+  do Electron carregar um módulo ES de dentro do `app.asar`, o que não dá para validar sem Windows. O teste impede
+  que divirjam.
+
 ## Em andamento
 
 - Nenhuma.
@@ -351,8 +382,6 @@ plano e uma etapa de build só na publicação do site.
 - SEG-03 restante: fixar actions por SHA (o Dependabot foi configurado no lote 15).
 - Etapas 2 a 4 do relatório (desempenho, refatoração, modernização). ARQ-02 foi feito na revisão geral.
 - `viewer.js`: separar câmera/navegação e caminhada em módulos (shaders e fontes do modelo já saíram, lote 16).
-- Aviso de trabalho não salvo no aplicativo desktop: tratar `will-prevent-unload` no `main.js` com um diálogo
-  próprio (Sair / Ficar) e então ligar o lote 14 lá também.
 
 ## Bloqueadas (aguardam decisão)
 

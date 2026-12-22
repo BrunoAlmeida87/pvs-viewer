@@ -299,7 +299,9 @@ funciona offline. Arrastar a pasta do modelo sobre o `.exe` (ou passá-la na lin
 
 **Pelo GitHub (automático):** o workflow [`desktop.yml`](.github/workflows/desktop.yml) gera o executável no
 GitHub Actions a cada push no `main` que muda o visualizador, e quando você clica em **Run workflow** na aba
-Actions. O `.exe` fica anexado à execução como artefato “VisualizadorPVS-windows”. Ao criar uma tag `v*`
+Actions. O `.exe` portátil e um ZIP com a pasta do programa (`…-pasta.zip`: extraia uma vez e abra
+`Visualizador PVS.exe`; abre mais rápido, porque o `.exe` portátil extrai ~110 MB a cada abertura) ficam anexados
+à execução como artefato “VisualizadorPVS-windows”. Ao criar uma tag `v*`
 (por exemplo `git tag v1.2.0 && git push origin v1.2.0`), ele também cria um **Release** com o `.exe`, na versão
 da tag.
 
@@ -311,7 +313,9 @@ npm install
 npm run dist
 ```
 
-O executável sai em `desktop/dist/`. `npm start` roda sem empacotar. Se o npm bloquear o script de instalação do
+O executável e o ZIP saem em `desktop/dist/`. `npm start` roda sem empacotar; `npm run test:electron` abre o
+aplicativo de verdade com o modelo de exemplo e confere abertura, spools e o aviso ao sair (no Linux sem tela:
+`xvfb-run -a npm run test:electron`). Se o npm bloquear o script de instalação do
 Electron, rode `npm install-scripts approve electron` e depois `node node_modules/electron/install.js`. O ícone
 (`desktop/build/`) é gerado por `python desktop/scripts/make-icon.py`; o build local não grava o ícone no `.exe`
 (isso exige o modo de desenvolvedor do Windows), o do GitHub grava.

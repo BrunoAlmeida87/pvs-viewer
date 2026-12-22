@@ -93,6 +93,24 @@ test("vista 2D e glTF (partes lidas só na primeira vez que são usadas)", async
   await context.close();
 });
 
+test("Ver isométrico: o spool é calculado no worker e chega à aba Isométrico", async () => {
+  const { context, page, problems } = await openPage(browser, base + "viewer/");
+  await loaded(page);
+  const status = await page.evaluate(async () => {
+    const app = window.pvsViewer;
+    // o exemplo não tem spools: o tubo de 8" passa a ter o nome de um (como no SBR)
+    app.tree.names[27] = "SMB-P4161453 - PIPING SPOOL DEFINED BY INTEGRATION";
+    app.viewSpools([27]);
+    const $ = (s) => document.querySelector(s);
+    for (let i = 0; i < 150 && !/Isométrico do spool|Erro/.test($("#load").textContent); i++) await new Promise((r) => setTimeout(r, 100));
+    return $("#load").textContent;
+  });
+  assert.match(status, /^Isométrico do spool LPR-TB70001/, status); // o código vem do part_objectid
+  assert.equal(await page.evaluate(() => document.querySelector("#isoPane").hidden), false);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("celular (Pixel 7): abre e a busca rápida funciona", async () => {
   const { context, page, problems } = await openPage(browser, base + "viewer/?mobile", devices["Pixel 7"]);
   await loaded(page);

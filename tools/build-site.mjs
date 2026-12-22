@@ -48,7 +48,7 @@ const common = {
   },
 };
 // workers first: their hashed names go into the code that starts them
-const workers = ["olworker", "geomworker", "navworker"];
+const workers = ["olworker", "geomworker", "navworker", "spoolworker"];
 const wb = await esbuild.build({ ...common, entryPoints: workers.map((w) => path.join(src, "lib", w + ".js")) });
 const workerFile = {};
 for (const [file, o] of Object.entries(wb.metafile.outputs)) {

@@ -15,7 +15,7 @@ export default [
   },
   // aplicativo desktop (Electron, CommonJS) e scripts Node
   {
-    files: ["desktop/*.js", "desktop/scripts/**/*.js"],
+    files: ["desktop/*.js", "desktop/scripts/**/*.js", "desktop/test-electron/**/*.js"],
     languageOptions: { sourceType: "commonjs", globals: { ...globals.node } },
   },
   { files: ["desktop/test/**/*.js", "tools/**/*.mjs", "tests/**/*.mjs", "*.mjs"], languageOptions: { globals: { ...globals.node } } },

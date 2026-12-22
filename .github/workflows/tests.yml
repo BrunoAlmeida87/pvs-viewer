@@ -73,6 +73,28 @@ jobs:
         env:
           PVS_SOURCE: "1"
 
+  # the real desktop app (Electron, Linux with a virtual screen): opens, a spool in its worker, the question
+  # before leaving with unsaved work
+  electron:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Dependências (Electron)
+        run: npm ci
+
+      - name: Aplicativo desktop (Electron)
+        run: xvfb-run -a npm run test:electron
+
   python:
     runs-on: ubuntu-latest
     steps:

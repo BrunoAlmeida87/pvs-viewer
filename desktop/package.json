@@ -10,8 +10,9 @@
     "test": "node --test \"test/*.test.js\"",
     "copy": "node scripts/copy-viewer.js",
     "start": "npm run copy && electron .",
-    "dist": "npm run copy && electron-builder --win portable --publish never",
-    "dist:dir": "npm run copy && electron-builder --win dir --publish never"
+    "dist": "npm run copy && electron-builder --win portable zip --publish never",
+    "dist:dir": "npm run copy && electron-builder --win dir --publish never",
+    "test:electron": "npm run copy && electron --no-sandbox test-electron/smoke.js"
   },
   "devDependencies": {
     "electron": "44.11.3",
@@ -35,7 +36,8 @@
     "win": {
       "target": "portable",
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "artifactName": "VisualizadorPVS-${version}-pasta.${ext}"
     },
     "portable": {
       "artifactName": "VisualizadorPVS-${version}.exe"
