@@ -16,10 +16,14 @@ const MIME = {
   ".webmanifest": "application/manifest+json", ".bin": "application/octet-stream",
 };
 
-// PVS_SITE: testar um site já montado (por exemplo o _site do workflow); senão monta um numa pasta temporária.
+// PVS_SITE: testar um site já montado (por exemplo o _site do workflow). PVS_SOURCE=1: o código-fonte sem
+// build, como o aplicativo desktop e o viewer/serve.py o usam. Senão monta o site numa pasta temporária.
 export function buildSite() {
   let dir = process.env.PVS_SITE;
-  if (!dir) {
+  if (!dir && process.env.PVS_SOURCE) {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "pvs-src-"));
+    fs.cpSync(path.join(root, "viewer"), path.join(dir, "viewer"), { recursive: true, filter: (s) => !/[\\/]data(_[^\\/]*)?([\\/]|$)/.test(path.relative(root, s)) });
+  } else if (!dir) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "pvs-site-"));
     execFileSync(process.execPath, [path.join(root, "tools", "build-site.mjs"), dir], { stdio: "ignore" });
   }

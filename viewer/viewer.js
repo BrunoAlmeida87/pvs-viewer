@@ -28,9 +28,6 @@ import { initColors } from "./ui/colors.js";
 import { initTable } from "./ui/table.js";
 import { initDisplay } from "./ui/display.js";
 import { $, status, store } from "./ui/util.js";
-import { convertModel } from "./lib/convert.js";
-import { exportMobileZip } from "./lib/browser-mobile-export.js";
-import { exportRawModelZip } from "./lib/raw-model-export.js";
 import { previewChunks, completedParts, MOBILE_PREVIEW_TRIANGLES } from "./lib/mobile-preview.js";
 import { zipConverted } from "./lib/zipsrc.js";
 import { addRecent, listRecent, removeRecent, allow, canKeep, keepZip, keptFile, dropKept, sizeText, nameRecent, recentId } from "./lib/recent.js";
@@ -767,6 +764,7 @@ async function pickModel() {
         button.disabled = true;
         $("#openErr").textContent = "";
         try {
+          const { convertModel } = await import("./lib/convert.js"); // desktop only
           const result = await convertModel(window.desktop, status);
           if (result) status(`Modelo convertido em ${result.folder}.` + missingText(result.missing.length, result.missing) + " Abra essa pasta para visualizar.");
         } catch (e) { fail(e); }
@@ -2747,8 +2745,8 @@ async function exportModelParts(parts) {
       }
       const write = writable ? (bytes) => writable.write(bytes) : null;
       const blob = source.kind === "converted"
-        ? await exportMobileZip(source.src, source.meta, parts, status, write)
-        : await exportRawModelZip(source, parts, status, write);
+        ? await (await import("./lib/browser-mobile-export.js")).exportMobileZip(source.src, source.meta, parts, status, write)
+        : await (await import("./lib/raw-model-export.js")).exportRawModelZip(source, parts, status, write);
       if (writable) { await writable.close(); writable = null; }
       else {
         const url = URL.createObjectURL(blob);

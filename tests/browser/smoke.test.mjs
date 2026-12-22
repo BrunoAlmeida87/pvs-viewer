@@ -71,6 +71,28 @@ test("o modelo aparece na imagem (não fica em branco)", async () => {
   await context.close();
 });
 
+test("vista 2D e glTF (partes lidas só na primeira vez que são usadas)", async () => {
+  const { context, page, problems } = await openPage(browser, base + "viewer/", { acceptDownloads: true });
+  await loaded(page);
+  const svg = await page.evaluate(async () => {
+    const $ = (s) => document.querySelector(s);
+    $("#drawMake").click();
+    for (let i = 0; i < 100 && !$("#drawPreview svg"); i++) await new Promise((r) => setTimeout(r, 100));
+    return { paths: $("#drawPreview").querySelectorAll("path, line, polyline").length, hint: $("#drawHint").textContent };
+  });
+  assert.ok(svg.paths > 0, svg.hint);
+  const download = page.waitForEvent("download");
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; document.querySelector("#gltfExport").click(); });
+  const d = await download;
+  assert.match(d.suggestedFilename(), /-visivel\.glb$/);
+  const bytes = await (await d.createReadStream()).toArray();
+  const buf = Buffer.concat(bytes);
+  assert.equal(buf.subarray(0, 4).toString("latin1"), "glTF");
+  assert.ok(buf.length > 1000, `${buf.length} bytes`);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("celular (Pixel 7): abre e a busca rápida funciona", async () => {
   const { context, page, problems } = await openPage(browser, base + "viewer/?mobile", devices["Pixel 7"]);
   await loaded(page);
@@ -121,5 +143,25 @@ test("um erro não tratado aparece na barra com o diagnóstico", async () => {
   assert.match(diag, /Visualizador PVS \d+\.\d+\.\d+/);
   assert.match(diag, /Modelo: .* · 21 peças · 21 carregadas/);
   assert.match(diag, /erro de teste/);
+  await context.close();
+});
+
+test("site montado: depois da primeira visita, abre sem internet", async (t) => {
+  const sw = await (await fetch(base + "viewer/sw.js")).text();
+  if (/const PRECACHE = \[\];/.test(sw)) { t.skip("só no site montado por tools/build-site.mjs"); return; }
+  const context = await browser.newContext(); // service worker allowed
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.goto(base + "viewer/");
+  await loaded(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.waitForTimeout(500); // the files are stored while the worker installs
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => !!window.pvsViewer, null, { timeout: 15000 });
+  const status = await page.textContent("#load");
+  assert.doesNotMatch(status, /Não foi possível iniciar/, status);
+  assert.deepEqual(problems, []);
   await context.close();
 });

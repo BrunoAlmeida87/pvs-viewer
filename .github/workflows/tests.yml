@@ -63,9 +63,15 @@ jobs:
       - name: Chromium do Playwright
         run: npx playwright install --with-deps chromium
 
-      # the site as published (tools/build-site.mjs) with the sample model of tests/fixtures
-      - name: Testes no navegador
+      # the site as published (tools/build-site.mjs: bundle, CSP) with the sample model of tests/fixtures
+      - name: Testes no navegador (site montado)
         run: npm run test:browser
+
+      # the source without the build, as the desktop app and viewer/serve.py run it
+      - name: Testes no navegador (código-fonte)
+        run: npm run test:browser
+        env:
+          PVS_SOURCE: "1"
 
   python:
     runs-on: ubuntu-latest

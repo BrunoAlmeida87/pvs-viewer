@@ -292,8 +292,8 @@ na URL): só as seções escolhidas são lidas, e o botão **Carregar…** traz 
 
 ### Versão desktop (Windows, recomendada para modelos grandes)
 
-`desktop/` empacota o mesmo visualizador com Electron num executável portátil (`VisualizadorPVS-1.0.0.exe`,
-~70 MB, não precisa instalar). Vantagens sobre o navegador: usa a **placa de vídeo dedicada** (NVIDIA/AMD) mesmo em
+`desktop/` empacota o mesmo visualizador com Electron num executável portátil (`VisualizadorPVS-<versão>.exe`,
+~110 MB, não precisa instalar). Vantagens sobre o navegador: usa a **placa de vídeo dedicada** (NVIDIA/AMD) mesmo em
 notebooks com placa integrada, tem mais memória disponível, abre a pasta do modelo sem pedidos de permissão e
 funciona offline. Arrastar a pasta do modelo sobre o `.exe` (ou passá-la na linha de comando) abre direto.
 
@@ -451,6 +451,26 @@ Uma pasta convertida por uma versão anterior do `build.py` ainda abre, mas sem 
 sombreado suave, LOD, camadas); rode o `build.py` de novo para ter tudo.
 
 Funcionalidades planejadas: [ROADMAP.md](ROADMAP.md).
+
+## Desenvolvimento
+
+O visualizador roda direto do código-fonte, sem build nem dependências npm (`python viewer/serve.py`, ou o
+aplicativo desktop). As ferramentas ficam no `package.json` da raiz (`npm install` uma vez):
+
+```
+npm run lint                     # ESLint em todo o JavaScript
+cd desktop && npm test           # testes Node (parsers, geometria, spools, segurança do desktop…)
+python -m unittest discover -s tools -p "test_*.py"   # testes Python (inclui a paridade dos spools com o JS)
+npm run test:browser             # o site montado no Chromium com o modelo de tests/fixtures (PVS_SOURCE=1: o código-fonte)
+npm run build                    # monta o site publicado em _site/ (bundle com hash, service worker, CSP)
+```
+
+O **site (GitHub Pages)** é publicado pelo workflow [`pages.yml`](.github/workflows/pages.yml) a cada push no `main`,
+só depois de ESLint, testes e testes no navegador passarem; o site sai de `tools/build-site.mjs` (só `index.html` e
+`viewer/`, nos mesmos endereços). Em Settings › Pages, a fonte precisa ser “GitHub Actions”. Os testes rodam em todo
+push e pull request ([`tests.yml`](.github/workflows/tests.yml)). Uma versão só para tudo: `VERSION` em
+`viewer/ui/util.js`, igual em `desktop/package.json` e `tools/pvs_spools.py` (um teste confere). O registro das
+mudanças e do que foi medido fica em [MELHORIAS.md](MELHORIAS.md).
 
 ## Como funciona
 

@@ -300,6 +300,37 @@ plano e uma etapa de build só na publicação do site.
 - **Atenção:** o caso “retorno quase em U” gera um aviso de ramal nos dois lados — é paridade, não prova de que a
   malha sintética desse caso está certa.
 
+#### Lote 20 — Site montado: bundle com hash, service worker com pré-cópia, partes sob demanda, CSP
+- **Mudou:**
+  - `tools/build-site.mjs` (esbuild, só na publicação): o JavaScript do visualizador vira um bundle em
+    `viewer/app/` com o hash do conteúdo no nome; vista 2D, glTF/IFC, OBJ, `.pvs` reorganizado, exportar para o
+    celular e a conversão do desktop viram partes lidas na primeira vez que são usadas (`import()` em
+    `ui/drawing.js`, `ui/exports.js`, `ui/structure.js`, `viewer.js`); os três workers também são empacotados.
+  - `viewer/start.js` (novo): o script de abertura saiu do `index.html`. No código-fonte ele faz o mesmo de antes
+    (revalidar os módulos e importar o `viewer.js`), menos no aplicativo desktop, cujos arquivos não ficam velhos;
+    no site montado é trocado por um que importa o bundle.
+  - `viewer/sw.js`: com o build, guarda ao instalar todos os arquivos de `app/` e os demais do visualizador
+    (página, estilos, Isométrico, three.js) e responde os de `app/` direto da cópia; apaga os de builds antigos.
+    Sem o build (`serve.py`), funciona como antes.
+  - **CSP no site** (decisão bloqueada desde 17/11, opção a): o `index.html` montado leva uma
+    `Content-Security-Policy` com só os scripts do site e o hash do script embutido do tema, calculado no build;
+    o `importmap` sai (o bundle resolve o `three`).
+- **Medido** (Chromium, Pixel 7 emulado, CPU 4× mais lenta, servidor com 150 ms por pedido e 9 Mbit/s; 3
+  execuções cada; modelo de exemplo):
+
+  | | `main` antes | site montado |
+  |---|---|---|
+  | 1ª visita | 7,0–7,6 s · 168 pedidos | **4,1–4,6 s** · 34 pedidos |
+  | visita seguinte (service worker) | 4,4–5,1 s · 99 pedidos | **2,2–2,4 s** · 34 pedidos |
+
+  A emulação de rede do Chromium não atrasa os pedidos do service worker, por isso o atraso foi posto no servidor.
+  As partes sob demanda somam só ~34 KB: o grosso do bundle (~900 KB, ~290 KB comprimido) é o three.js e o núcleo.
+- **Verificado:** os testes do lote 18 passam no site montado (sem nenhuma violação de CSP no console) e no
+  código-fonte (`PVS_SOURCE=1`, como o desktop o usa); testes novos: vista 2D e glTF (as partes sob demanda) e,
+  no site montado, reabrir sem internet depois da primeira visita.
+- **Não mudou:** o aplicativo desktop continua usando o código-fonte (a CSP dele já vinha pelo cabeçalho); os
+  endereços do site são os mesmos.
+
 ## Em andamento
 
 - Nenhuma.
@@ -325,8 +356,6 @@ plano e uma etapa de build só na publicação do site.
 
 ## Bloqueadas (aguardam decisão)
 
-- CSP no site (GitHub Pages): escolher entre mover os scripts embutidos para arquivos (com o hash do
-  `importmap` conferido no CI) ou não aplicar no site (ver “CSP no aplicativo desktop”).
 - DAD-01 opção b (remapear vistas/conjuntos de outra versão por código/nome) e as abas de vista. As buscas salvas
   (lote 13) já servem de “conjunto” que vale em qualquer versão.
 - ENG-02: apoio lateral (parede encostada) em movimento horizontal continua ignorado; mudar exige outra
