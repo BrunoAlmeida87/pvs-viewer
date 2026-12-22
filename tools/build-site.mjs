@@ -46,6 +46,9 @@ const common = {
     three: path.join(src, "vendor", "three.module.min.js"),
     "three/addons": path.join(src, "vendor", "addons"),
   },
+  // PVS_BUILD_TAG: only for tests (tests/browser/update.test.mjs), a comment that gives every bundle new
+  // hashes, as a new version of the site would
+  ...(process.env.PVS_BUILD_TAG ? { banner: { js: `/* ${process.env.PVS_BUILD_TAG.replace(/\*\//g, "")} */` } } : {}),
 };
 // workers first: their hashed names go into the code that starts them
 const workers = ["olworker", "geomworker", "navworker", "spoolworker"];

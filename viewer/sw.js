@@ -3,7 +3,8 @@
 // On the published site (GitHub Pages), tools/build-site.mjs fills PRECACHE with the bundled files of app/:
 // their names carry a hash of the content, so a copy can never be stale. They are stored when this
 // worker installs (the whole viewer works offline after the first visit, also the parts not used yet)
-// and answered from the copy, without asking the network; copies of an older build are dropped. WARM
+// and answered from the copy, without asking the network; copies of older builds are dropped (except the one
+// before, for tabs still open on it). WARM
 // lists the other files (page, styles, the Isométrico page, three.js), stored at install when missing.
 // Every other file (index.html, start.js, style.css, the Isométrico page…) is asked from the network
 // first, always revalidating with the server (a cheap "not modified" answer when unchanged), and a copy is
@@ -34,14 +35,23 @@ self.addEventListener("install", (e) => {
   })().catch(() => {})); // offline at install: the files are stored as they are used
 });
 
+// The bundled files of older builds are dropped, except those of the build before this one: a tab opened
+// on it keeps running under this worker (clients.claim) and still asks for its own files when it opens a
+// part for the first time (2D view, exports…). They are not on the site any more, only in the copy.
+const BUILDS = "__builds__"; // a list in the cache: the PRECACHE of this build and of the one before
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  if (PRECACHE.length) { // drop the bundled files of older builds
+  if (PRECACHE.length) {
     const cache = await caches.open(CACHE);
-    const base = scopeURL(), keep = new Set(PRECACHE.map((rel) => keyOf(new URL(rel, base))));
+    const base = scopeURL(), key = new URL(BUILDS, base).href;
+    const saved = await cache.match(key).then((r) => (r ? r.json() : null)).catch(() => null);
+    const current = JSON.stringify(PRECACHE);
+    const builds = saved && Array.isArray(saved.current) ? (JSON.stringify(saved.current) === current ? saved : { current: PRECACHE, previous: saved.current }) : { current: PRECACHE, previous: [] };
+    const keep = new Set([...builds.current, ...(builds.previous || [])].map((rel) => keyOf(new URL(rel, base))));
     for (const req of await cache.keys()) {
       const u = new URL(req.url);
       if (u.pathname.startsWith(base.pathname + "app/") && !keep.has(keyOf(u))) await cache.delete(req);
     }
+    await cache.put(key, new Response(JSON.stringify(builds), { headers: { "content-type": "application/json" } }));
   }
   await self.clients.claim();
 })()));

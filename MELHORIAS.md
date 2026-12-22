@@ -362,6 +362,15 @@ plano e uma etapa de build só na publicação do site.
   do Electron carregar um módulo ES de dentro do `app.asar`, o que não dá para validar sem Windows. O teste impede
   que divirjam.
 
+#### Lote 23 — Atualização do site sem quebrar abas abertas (revisão do Codex no PR #12)
+- **Problema (confirmado):** ao sair uma versão nova, o service worker novo assume as abas abertas e apagava as
+  cópias dos arquivos da versão anterior, que já não estão no site; numa aba antiga, abrir pela primeira vez a
+  vista 2D (ou outra parte lida sob demanda) dava “Failed to fetch dynamically imported module” até recarregar.
+- **Mudou:** `sw.js` guarda também os arquivos da versão anterior (a lista das duas fica na cópia) e só apaga os
+  de versões mais velhas. `tools/build-site.mjs` aceita `PVS_BUILD_TAG` (só para testes: muda todos os hashes).
+- **Verificado:** `tests/browser/update.test.mjs` publica três versões seguidas para a mesma aba: a vista 2D abre
+  depois da segunda e as cópias da primeira somem na terceira. Falha com o `sw.js` anterior.
+
 ## Em andamento
 
 - Nenhuma.
