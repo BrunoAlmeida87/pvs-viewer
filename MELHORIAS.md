@@ -3,7 +3,8 @@
 Acompanha a implementação das melhorias da auditoria técnica de 17/11/2026 (revisão `aabb22a`, v1.6.1).
 Os IDs (QA-01, CONF-01…) são os do relatório da auditoria. Cada item diz o que mudou, o benefício esperado,
 como foi verificado e o que ainda depende de validação fora deste ambiente (Windows, celular, modelo real).
-A **revisão geral de 23/11/2026** (v1.7.0, lotes 8 a 16) segue o mesmo formato.
+A **revisão geral de 23/11/2026** (v1.7.0, lotes 8 a 16) e a **revisão de arquitetura de 22/12/2026** (v1.8.0,
+lotes 17 em diante) seguem o mesmo formato.
 
 ## Concluídas
 
@@ -242,6 +243,39 @@ mudanças, cada um verificado contra a versão anterior (ver “Resultados medid
   clique e mapa de caminhada idênticos byte a byte (ver resultados).
 - **Ainda em `viewer.js`:** câmera/navegação e caminhada, que dividem muito estado com o laço de desenho; separar
   pede mais cuidado e fica para uma próxima etapa.
+
+### Isométrico e spools (dezembro/2026, entre a v1.7.0 e a v1.8.0)
+Registrado depois, na revisão de 22/12: os 9 commits foram direto ao `main`, sem pull request nem registro aqui.
+- **Mudou:** aba **Isométrico** (`viewer/isometrico/`, cópia do sistema de isométricos de tubulação feita por
+  `tools/sync_isometrico.py`, e `ui/isometrico.js`, que conversa com ela por mensagens); **Exportar spools** e **Ver
+  isométrico** (`lib/spools.js`, `ui/spools.js`): a linha de centro de cada spool (peça com “SPOOL” no nome) sai
+  da malha — bordas circulares, retas e curvas com o raio, pontas com flange ou conector estimado — no formato
+  `isometrico-spools`; `tools/pvs_spools.py` faz o mesmo em Python direto do `.pvs` + `.ol`.
+- **Verificado:** testes espelhados em `desktop/test/spools.test.js` (10) e `tools/test_parsers.py` (11).
+- **Faltava:** a versão continuou 1.7.0 (agora 1.8.0, lote 17) e nada conferia que JS e Python dão a mesma saída
+  (lote 19).
+
+### Revisão de arquitetura de 22/12/2026 (v1.8.0)
+Relatório de melhorias e refatoração (arquitetura, duplicações, desempenho, erros, testes, `.exe`, Pages), com
+prioridade por impacto × esforço. O Windows 7 ficou de fora por decisão (não é mais necessário). Aprovados: o
+plano e uma etapa de build só na publicação do site.
+
+#### Lote 17 — Publicação só com testes, uma versão, ESLint no CI, erros visíveis
+- **Site (GitHub Pages) pelo Actions** (`.github/workflows/pages.yml`, `tools/build-site.mjs`): ESLint e testes,
+  depois o site é montado em `_site/` (o `index.html` da raiz e `viewer/`, sem modelos nem `serve.py`) e
+  publicado. Antes: “Deploy from a branch” publicava todo push no `main`, com teste falhando ou não, e o
+  repositório inteiro (`tools/`, `desktop/`, `rust/`). Os endereços não mudam (links e tags NFC gravados).
+  **Depende de você:** Settings › Pages › Source = “GitHub Actions”.
+- **Uma versão para tudo:** 1.8.0 em `ui/util.js`, `desktop/package.json` (que dá o nome do `.exe`: era 1.1.0) e
+  `tools/pvs_spools.py`; `desktop/test/version.test.js` falha se divergirem.
+- **ESLint no repositório** (`eslint.config.mjs`, `package.json` da raiz só com ferramentas): `npm run lint`, job
+  `lint` no workflow Testes; o aviso novo (`drawing.js`, parâmetro sem uso) corrigido. Dependabot também para
+  essas ferramentas.
+- **Erros visíveis** (`ui/errors.js`, importado primeiro): um erro de script ou promessa rejeitada que ninguém
+  tratou mostra uma barra com a mensagem e **Copiar diagnóstico** (versão, navegador, placa de vídeo, modelo,
+  últimos 20 erros; nada é enviado). Antes só ia para o console, que não existe no celular nem no `.exe`.
+- **Armazenamento cheio avisado** onde guarda trabalho do usuário: abas de vista e ligações/áreas bloqueadas do
+  “Ir até” (antes falhavam em silêncio). `navclient.js` usa o `store` comum (`lib/store.js`) em vez de uma cópia.
 
 ## Em andamento
 

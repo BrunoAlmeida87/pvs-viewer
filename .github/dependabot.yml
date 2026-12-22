@@ -3,6 +3,7 @@
 # request runs the "Testes" workflow; nothing is merged by itself.
 #  - npm in desktop/: Electron and electron-builder (only the desktop .exe uses them; the site has no
 #    npm dependencies — three.js and fflate are copied into viewer/vendor/).
+#  - npm at the root: development tools of the site (ESLint, esbuild, Playwright); none goes into the site.
 #  - GitHub Actions used by the workflows (checkout, setup-node, setup-python, upload/download-artifact).
 version: 2
 updates:
@@ -16,6 +17,17 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "Desktop"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      tools:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Ferramentas"
 
   - package-ecosystem: github-actions
     directory: /

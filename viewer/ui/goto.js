@@ -9,7 +9,7 @@
 // patterns of ladders and of parts to leave out (doors, hatches), links drawn by hand, forbidden
 // areas, and the sizes (free height, step, body).
 import * as THREE from "three";
-import { $, el } from "./util.js";
+import { $, el, STORAGE_FULL } from "./util.js";
 import { itemPicker } from "./picker.js";
 import { navClient, NAV_DEFAULTS } from "../lib/navclient.js";
 import { along } from "../lib/navpath.js";
@@ -232,12 +232,14 @@ export function initGoto(app) {
       done(pts);
     };
   }
+  // manual links and blocked areas are work of the user: say so when the browser could not keep them
+  const keepExtras = (e) => { if (!nav.setExtrasOf(e)) alert(STORAGE_FULL + " A alteração vale só até fechar a página."); };
   $("#goLink").onclick = async () => {
     if (!(await ensureMap())) return;
     pickPoints(2, ["Ligar dois pontos: toque no piso de um lado (por exemplo, ao pé de uma escada sem nome).", "Agora toque no piso do outro lado."], async (p) => {
       const e = nav.extrasOf();
       e.manual.push({ a: p[0], b: p[1], label: "ligação " + (e.manual.length + 1) });
-      nav.setExtrasOf(e);
+      keepExtras(e);
       const r = await nav.refreshExtras();
       showMap(r);
       say(r.summary.manual[r.summary.manual.length - 1] ? "Ligação feita." : "Não há piso livre perto de um dos pontos: a ligação não vale.");
@@ -249,7 +251,7 @@ export function initGoto(app) {
     pickPoints(2, ["Bloquear área: toque num canto da área (no piso).", "Agora toque no canto oposto."], async (p) => {
       const e = nav.extrasOf(), [a, b] = p;
       e.blocks.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]) - 0.3, Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2]) + 0.3]);
-      nav.setExtrasOf(e);
+      keepExtras(e);
       showMap(await nav.refreshExtras());
       say("Área bloqueada: as rotas não passam por ela.");
       syncExtras();
@@ -260,7 +262,7 @@ export function initGoto(app) {
     const last = [...e.manual.map((m) => ["manual", m]), ...e.blocks.map((b) => ["blocks", b])].pop();
     if (!last) return;
     if (last[0] === "blocks") e.blocks.pop(); else e.manual.pop();
-    nav.setExtrasOf(e);
+    keepExtras(e);
     if (nav.ready) showMap(await nav.refreshExtras());
     syncExtras();
   };

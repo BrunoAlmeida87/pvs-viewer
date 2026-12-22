@@ -1,5 +1,6 @@
 // Core of the viewer: rendering, model loading, picking, navigation and the shared state that
 // the UI modules (ui/*.js) read and change through the `app` object.
+import { initErrors } from "./ui/errors.js"; // first: also sees errors while the modules start
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { parsePVS, buildTree as buildPVSTree } from "./lib/pvs.js";
@@ -3079,6 +3080,7 @@ function showPerf(now, cpuMs, moving) {
 app.hidePerf = () => { $("#perf").hidden = true; };
 
 // ---------------------------------------------------------------- start
+initErrors(app);
 initContextMenu(app);
 initUndo(app);
 initTree(app);

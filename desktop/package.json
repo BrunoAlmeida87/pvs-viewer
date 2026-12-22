@@ -1,7 +1,7 @@
 {
   "name": "pvs-viewer-desktop",
   "productName": "Visualizador PVS",
-  "version": "1.1.0",
+  "version": "1.8.0",
   "description": "Visualizador de modelos Creo View (.pvs + .ol) para Windows",
   "main": "main.js",
   "author": "Bruno",

@@ -3,6 +3,7 @@
 // result kept on the device, so that the map is computed once per model.
 import { DEFAULTS } from "./navgrid.js";
 import { BIGRAMA_KEY } from "./bigrama.js";
+import { store } from "./store.js";
 
 const SETTINGS = "pvs-viewer:nav";
 export const NAV_DEFAULTS = {
@@ -56,11 +57,12 @@ export function navClient(app) {
   const ask = (msg, transfer = []) => new Promise((resolve) => { const id = ++seq; pending.set(id, resolve); start().postMessage({ ...msg, id }, transfer); });
   const post = (msg, transfer = []) => start().postMessage(msg, transfer);
 
-  const settings = () => ({ ...NAV_DEFAULTS, ...(store(SETTINGS) || {}) });
-  const setSettings = (patch) => { const s = { ...settings(), ...patch }; save(SETTINGS, s); return s; };
+  const settings = () => ({ ...NAV_DEFAULTS, ...store.get(SETTINGS, {}) });
+  const setSettings = (patch) => { const s = { ...settings(), ...patch }; store.set(SETTINGS, s); return s; };
   const extrasKey = () => "pvs-viewer:navExtras:" + (app.title || "");
-  const extrasOf = () => ({ manual: [], blocks: [], ...(store(extrasKey()) || {}) });
-  const setExtrasOf = (e) => save(extrasKey(), { manual: e.manual || [], blocks: e.blocks || [] });
+  const extrasOf = () => ({ manual: [], blocks: [], ...store.get(extrasKey(), {}) });
+  // false when the browser storage could not keep them (full or blocked)
+  const setExtrasOf = (e) => store.set(extrasKey(), { manual: e.manual || [], blocks: e.blocks || [] });
 
   // Nodes whose name or description matches: the top ones (not inside another one that matches).
   // tall: a group ("ESCADAS") whose children are themselves two or more tall matching things (each
@@ -176,5 +178,3 @@ export function navClient(app) {
   };
 }
 
-function store(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
-function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } }
