@@ -380,8 +380,19 @@ plano e uma etapa de build só na publicação do site.
 ## Pendentes (aprovação não solicitada ainda)
 
 - SEG-03 restante: fixar actions por SHA (o Dependabot foi configurado no lote 15).
-- Etapas 2 a 4 do relatório (desempenho, refatoração, modernização). ARQ-02 foi feito na revisão geral.
-- `viewer.js`: separar câmera/navegação e caminhada em módulos (shaders e fontes do modelo já saíram, lote 16).
+- Etapas 2 a 4 do relatório de 17/11 (desempenho, refatoração, modernização): ARQ-02 na revisão geral; parte de
+  desempenho e refatoração na revisão de 22/12 (lotes 17 a 22).
+- `viewer.js` (revisão de 22/12, item 11): separar leitura do modelo, caminhada + minimapa, fatias do mapa de
+  caminhada e mouse. Antes, acrescentar aos testes no navegador a caminhada, o minimapa e o “Ir até” — hoje sem
+  cobertura e muito ligados ao renderizador (uniforms, cortes, câmera).
+- Objeto `app` (item 12): 172 propriedades definidas em ~40 arquivos; descrever o contrato com tipos JSDoc e
+  conferir com `tsc --noEmit` (`checkJs`) no CI.
+- Exportar para o celular: juntar as duas cópias do filtro de blocos quando der para validar o `.exe` no Windows
+  (lote 22).
+- Validar no Windows: o `.exe` e o ZIP do lote 21 (aviso ao sair, spools no worker).
+- O pré-lançamento `win7` (Electron 22, visualizador 1.4.1, sem as correções de segurança da auditoria) continua
+  publicado na página de Releases; com o Windows 7 fora, ele pode ser apagado (com a tag `win7` e o branch
+  `ccr-afea7e3b-ie1pfp`).
 
 ## Bloqueadas (aguardam decisão)
 
