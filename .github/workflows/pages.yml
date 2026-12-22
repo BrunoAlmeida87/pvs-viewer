@@ -40,6 +40,15 @@ jobs:
       - name: Montar o site
         run: npm run build
 
+      - name: Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      # the very files that will be published (a copy with the sample model in viewer/data)
+      - name: Testes no navegador (site montado)
+        run: |
+          cp -r _site "$RUNNER_TEMP/site"
+          PVS_SITE="$RUNNER_TEMP/site" npm run test:browser
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

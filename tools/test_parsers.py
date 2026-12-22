@@ -5,6 +5,7 @@
 The same cases as desktop/test/ol.test.js and pvs.test.js: a damaged file must stop with an error,
 never loop forever or grow without end; a valid file must read as before.
 """
+import json
 import math
 import os
 import signal
@@ -410,6 +411,49 @@ def _fnv(s):
     for ch in s:
         h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
     return h
+
+
+# ------------------------------------------------------------ paridade com o visualizador (JS)
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "spools-paridade.json")
+
+
+def _differences(js, py, path="", out=None):
+    """Diferenças entre o registro do JS e o do Python: textos e estrutura iguais, números até 1e-6 relativo."""
+    out = [] if out is None else out
+    if isinstance(js, dict) and isinstance(py, dict):
+        for k in sorted(set(js) | set(py)):
+            if k not in js or k not in py:
+                out.append(f"{path}.{k}: só no {'JS' if k in js else 'Python'}")
+            else:
+                _differences(js[k], py[k], f"{path}.{k}", out)
+    elif isinstance(js, list) and isinstance(py, list):
+        if len(js) != len(py):
+            out.append(f"{path}: {len(js)} itens no JS, {len(py)} no Python")
+        for i, (a, b) in enumerate(zip(js, py)):
+            _differences(a, b, f"{path}[{i}]", out)
+    elif isinstance(js, (int, float)) and isinstance(py, (int, float)) and not isinstance(js, bool) and not isinstance(py, bool):
+        if abs(js - py) > 1e-6 * max(1.0, abs(js)):
+            out.append(f"{path}: JS {js}, Python {py}")
+    elif js != py:
+        out.append(f"{path}: JS {js!r}, Python {py!r}")
+    return out
+
+
+class SpoolsParity(unittest.TestCase):
+    """tools/pvs_spools.py tem de dar o mesmo registro que viewer/lib/spools.js nas malhas de
+    tests/fixtures/spools-paridade.json (gerado por desktop/test/helpers/make-spool-fixture.js)."""
+
+    def test_same_record_as_the_viewer(self):
+        with open(FIXTURE, encoding="utf-8") as f:
+            doc = json.load(f)
+        spool = SP.find_spools(doc["tree"])[0]
+        o = doc["options"]
+        self.assertGreaterEqual(len(doc["cases"]), 9)
+        for case in doc["cases"]:
+            with self.subTest(case["name"]):
+                rec = SP.spool_record(spool, case["geom"], modelo=o["modelo"], assinatura=o["assinatura"], gerado=o["gerado"])
+                diffs = _differences(case["record"], rec)
+                self.assertEqual(diffs, [], "\n".join(diffs[:20]))
 
 
 if __name__ == "__main__":

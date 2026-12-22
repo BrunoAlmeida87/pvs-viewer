@@ -3080,6 +3080,7 @@ function showPerf(now, cpuMs, moving) {
 app.hidePerf = () => { $("#perf").hidden = true; };
 
 // ---------------------------------------------------------------- start
+window.pvsViewer = app; // for the console and the browser tests (tests/browser)
 initErrors(app);
 initContextMenu(app);
 initUndo(app);

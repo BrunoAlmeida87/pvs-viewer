@@ -47,6 +47,26 @@ jobs:
       - name: ESLint
         run: npm run lint
 
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Ferramentas (Playwright)
+        run: npm ci
+
+      - name: Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      # the site as published (tools/build-site.mjs) with the sample model of tests/fixtures
+      - name: Testes no navegador
+        run: npm run test:browser
+
   python:
     runs-on: ubuntu-latest
     steps:

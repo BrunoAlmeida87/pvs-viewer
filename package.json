@@ -4,7 +4,7 @@
   "description": "Ferramentas de desenvolvimento do site: ESLint, build do site (esbuild) e testes no navegador (Playwright). O visualizador em si não tem dependências npm.",
   "type": "module",
   "scripts": {
-    "lint": "eslint viewer desktop",
+    "lint": "eslint viewer desktop tests tools",
     "build": "node tools/build-site.mjs",
     "test:browser": "node --test --test-concurrency=1 \"tests/browser/*.test.mjs\""
   },

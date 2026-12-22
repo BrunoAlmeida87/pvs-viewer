@@ -277,6 +277,29 @@ plano e uma etapa de build só na publicação do site.
 - **Armazenamento cheio avisado** onde guarda trabalho do usuário: abas de vista e ligações/áreas bloqueadas do
   “Ir até” (antes falhavam em silêncio). `navclient.js` usa o `store` comum (`lib/store.js`) em vez de uma cópia.
 
+#### Lote 18 — Testes no navegador (o que antes era conferido à mão)
+- **Mudou:** `tests/browser/smoke.test.mjs` (Playwright + `node --test`) com o modelo de exemplo guardado em
+  `tests/fixtures/modelo-exemplo/` (o do `tools/navsample.py`, 21 peças, 148 KB): abre sem erros; buscas `bomba`,
+  `lpr dt`, `/^LPR/`, `Bigrama=DT` (2 · 2 · 8 · 2); folga entre as bombas (1.200,0 mm); interferência de tudo
+  contra as visíveis (29 pares, 11 interferências, 16 contatos); a imagem não sai em branco; celular emulado
+  (Pixel 7) com a busca rápida; bloco `00005.bin` cortado ao meio (20 de 21, aviso); atalhos sem modelo; barra de
+  erros com diagnóstico. Job `browser` no workflow Testes e o mesmo roteiro no **site montado** antes de publicar.
+  `window.pvsViewer` expõe o `app` para isso (e para o console).
+- **Por quê:** as revisões anteriores conferiram dezenas de cenários no Chromium com roteiros que ficaram fora do
+  repositório; a interface (35 módulos e o `viewer.js`) não tinha nenhum teste automático.
+
+#### Lote 19 — Paridade dos spools: JS e Python dão o mesmo registro
+- **Mudou:** `tests/fixtures/spools-paridade.json` (9 malhas: curva em L, octógono sem arestas repetidas, traçado
+  3D sem uma borda com e sem o fio, porca + flange sobreposto, flange de pescoço, tê, retorno quase em U,
+  coordenadas grandes), gerado por `desktop/test/helpers/make-spool-fixture.js` com o registro completo que
+  `lib/spools.js` calcula. `desktop/test/spools-parity.test.js` confere que o JS continua dando o mesmo;
+  `tools/test_parsers.py` (`SpoolsParity`) confere que `tools/pvs_spools.py` dá o mesmo registro (textos iguais,
+  números até 1e-6). As malhas sintéticas saíram de `spools.test.js` para `desktop/test/helpers/spool-mesh.js`.
+- **Verificado:** os 9 casos idênticos hoje; uma mudança proposital no arredondamento do Python (desfeita) faz o
+  teste falhar apontando o campo (`.avisos[1]`, “X 500..900,1” × “X 500..900”).
+- **Atenção:** o caso “retorno quase em U” gera um aviso de ramal nos dois lados — é paridade, não prova de que a
+  malha sintética desse caso está certa.
+
 ## Em andamento
 
 - Nenhuma.
