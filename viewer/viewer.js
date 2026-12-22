@@ -1,5 +1,6 @@
 // Core of the viewer: rendering, model loading, picking, navigation and the shared state that
 // the UI modules (ui/*.js) read and change through the `app` object.
+import { initErrors } from "./ui/errors.js"; // first: also sees errors while the modules start
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { parsePVS, buildTree as buildPVSTree } from "./lib/pvs.js";
@@ -27,9 +28,6 @@ import { initColors } from "./ui/colors.js";
 import { initTable } from "./ui/table.js";
 import { initDisplay } from "./ui/display.js";
 import { $, status, store } from "./ui/util.js";
-import { convertModel } from "./lib/convert.js";
-import { exportMobileZip } from "./lib/browser-mobile-export.js";
-import { exportRawModelZip } from "./lib/raw-model-export.js";
 import { previewChunks, completedParts, MOBILE_PREVIEW_TRIANGLES } from "./lib/mobile-preview.js";
 import { zipConverted } from "./lib/zipsrc.js";
 import { addRecent, listRecent, removeRecent, allow, canKeep, keepZip, keptFile, dropKept, sizeText, nameRecent, recentId } from "./lib/recent.js";
@@ -766,6 +764,7 @@ async function pickModel() {
         button.disabled = true;
         $("#openErr").textContent = "";
         try {
+          const { convertModel } = await import("./lib/convert.js"); // desktop only
           const result = await convertModel(window.desktop, status);
           if (result) status(`Modelo convertido em ${result.folder}.` + missingText(result.missing.length, result.missing) + " Abra essa pasta para visualizar.");
         } catch (e) { fail(e); }
@@ -2746,8 +2745,8 @@ async function exportModelParts(parts) {
       }
       const write = writable ? (bytes) => writable.write(bytes) : null;
       const blob = source.kind === "converted"
-        ? await exportMobileZip(source.src, source.meta, parts, status, write)
-        : await exportRawModelZip(source, parts, status, write);
+        ? await (await import("./lib/browser-mobile-export.js")).exportMobileZip(source.src, source.meta, parts, status, write)
+        : await (await import("./lib/raw-model-export.js")).exportRawModelZip(source, parts, status, write);
       if (writable) { await writable.close(); writable = null; }
       else {
         const url = URL.createObjectURL(blob);
@@ -3079,6 +3078,8 @@ function showPerf(now, cpuMs, moving) {
 app.hidePerf = () => { $("#perf").hidden = true; };
 
 // ---------------------------------------------------------------- start
+window.pvsViewer = app; // for the console and the browser tests (tests/browser)
+initErrors(app);
 initContextMenu(app);
 initUndo(app);
 initTree(app);

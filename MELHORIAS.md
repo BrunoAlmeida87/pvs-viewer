@@ -3,7 +3,8 @@
 Acompanha a implementação das melhorias da auditoria técnica de 17/11/2026 (revisão `aabb22a`, v1.6.1).
 Os IDs (QA-01, CONF-01…) são os do relatório da auditoria. Cada item diz o que mudou, o benefício esperado,
 como foi verificado e o que ainda depende de validação fora deste ambiente (Windows, celular, modelo real).
-A **revisão geral de 23/11/2026** (v1.7.0, lotes 8 a 16) segue o mesmo formato.
+A **revisão geral de 23/11/2026** (v1.7.0, lotes 8 a 16) e a **revisão de arquitetura de 22/12/2026** (v1.8.0,
+lotes 17 em diante) seguem o mesmo formato.
 
 ## Concluídas
 
@@ -243,6 +244,133 @@ mudanças, cada um verificado contra a versão anterior (ver “Resultados medid
 - **Ainda em `viewer.js`:** câmera/navegação e caminhada, que dividem muito estado com o laço de desenho; separar
   pede mais cuidado e fica para uma próxima etapa.
 
+### Isométrico e spools (dezembro/2026, entre a v1.7.0 e a v1.8.0)
+Registrado depois, na revisão de 22/12: os 9 commits foram direto ao `main`, sem pull request nem registro aqui.
+- **Mudou:** aba **Isométrico** (`viewer/isometrico/`, cópia do sistema de isométricos de tubulação feita por
+  `tools/sync_isometrico.py`, e `ui/isometrico.js`, que conversa com ela por mensagens); **Exportar spools** e **Ver
+  isométrico** (`lib/spools.js`, `ui/spools.js`): a linha de centro de cada spool (peça com “SPOOL” no nome) sai
+  da malha — bordas circulares, retas e curvas com o raio, pontas com flange ou conector estimado — no formato
+  `isometrico-spools`; `tools/pvs_spools.py` faz o mesmo em Python direto do `.pvs` + `.ol`.
+- **Verificado:** testes espelhados em `desktop/test/spools.test.js` (10) e `tools/test_parsers.py` (11).
+- **Faltava:** a versão continuou 1.7.0 (agora 1.8.0, lote 17) e nada conferia que JS e Python dão a mesma saída
+  (lote 19).
+
+### Revisão de arquitetura de 22/12/2026 (v1.8.0)
+Relatório de melhorias e refatoração (arquitetura, duplicações, desempenho, erros, testes, `.exe`, Pages), com
+prioridade por impacto × esforço. O Windows 7 ficou de fora por decisão (não é mais necessário). Aprovados: o
+plano e uma etapa de build só na publicação do site.
+
+#### Lote 17 — Publicação só com testes, uma versão, ESLint no CI, erros visíveis
+- **Site (GitHub Pages) pelo Actions** (`.github/workflows/pages.yml`, `tools/build-site.mjs`): ESLint e testes,
+  depois o site é montado em `_site/` (o `index.html` da raiz e `viewer/`, sem modelos nem `serve.py`) e
+  publicado. Antes: “Deploy from a branch” publicava todo push no `main`, com teste falhando ou não, e o
+  repositório inteiro (`tools/`, `desktop/`, `rust/`). Os endereços não mudam (links e tags NFC gravados).
+  **Depende de você:** Settings › Pages › Source = “GitHub Actions”.
+- **Uma versão para tudo:** 1.8.0 em `ui/util.js`, `desktop/package.json` (que dá o nome do `.exe`: era 1.1.0) e
+  `tools/pvs_spools.py`; `desktop/test/version.test.js` falha se divergirem.
+- **ESLint no repositório** (`eslint.config.mjs`, `package.json` da raiz só com ferramentas): `npm run lint`, job
+  `lint` no workflow Testes; o aviso novo (`drawing.js`, parâmetro sem uso) corrigido. Dependabot também para
+  essas ferramentas.
+- **Erros visíveis** (`ui/errors.js`, importado primeiro): um erro de script ou promessa rejeitada que ninguém
+  tratou mostra uma barra com a mensagem e **Copiar diagnóstico** (versão, navegador, placa de vídeo, modelo,
+  últimos 20 erros; nada é enviado). Antes só ia para o console, que não existe no celular nem no `.exe`.
+- **Armazenamento cheio avisado** onde guarda trabalho do usuário: abas de vista e ligações/áreas bloqueadas do
+  “Ir até” (antes falhavam em silêncio). `navclient.js` usa o `store` comum (`lib/store.js`) em vez de uma cópia.
+
+#### Lote 18 — Testes no navegador (o que antes era conferido à mão)
+- **Mudou:** `tests/browser/smoke.test.mjs` (Playwright + `node --test`) com o modelo de exemplo guardado em
+  `tests/fixtures/modelo-exemplo/` (o do `tools/navsample.py`, 21 peças, 148 KB): abre sem erros; buscas `bomba`,
+  `lpr dt`, `/^LPR/`, `Bigrama=DT` (2 · 2 · 8 · 2); folga entre as bombas (1.200,0 mm); interferência de tudo
+  contra as visíveis (29 pares, 11 interferências, 16 contatos); a imagem não sai em branco; celular emulado
+  (Pixel 7) com a busca rápida; bloco `00005.bin` cortado ao meio (20 de 21, aviso); atalhos sem modelo; barra de
+  erros com diagnóstico. Job `browser` no workflow Testes e o mesmo roteiro no **site montado** antes de publicar.
+  `window.pvsViewer` expõe o `app` para isso (e para o console).
+- **Por quê:** as revisões anteriores conferiram dezenas de cenários no Chromium com roteiros que ficaram fora do
+  repositório; a interface (35 módulos e o `viewer.js`) não tinha nenhum teste automático.
+
+#### Lote 19 — Paridade dos spools: JS e Python dão o mesmo registro
+- **Mudou:** `tests/fixtures/spools-paridade.json` (9 malhas: curva em L, octógono sem arestas repetidas, traçado
+  3D sem uma borda com e sem o fio, porca + flange sobreposto, flange de pescoço, tê, retorno quase em U,
+  coordenadas grandes), gerado por `desktop/test/helpers/make-spool-fixture.js` com o registro completo que
+  `lib/spools.js` calcula. `desktop/test/spools-parity.test.js` confere que o JS continua dando o mesmo;
+  `tools/test_parsers.py` (`SpoolsParity`) confere que `tools/pvs_spools.py` dá o mesmo registro (textos iguais,
+  números até 1e-6). As malhas sintéticas saíram de `spools.test.js` para `desktop/test/helpers/spool-mesh.js`.
+- **Verificado:** os 9 casos idênticos hoje; uma mudança proposital no arredondamento do Python (desfeita) faz o
+  teste falhar apontando o campo (`.avisos[1]`, “X 500..900,1” × “X 500..900”).
+- **Atenção:** o caso “retorno quase em U” gera um aviso de ramal nos dois lados — é paridade, não prova de que a
+  malha sintética desse caso está certa.
+
+#### Lote 20 — Site montado: bundle com hash, service worker com pré-cópia, partes sob demanda, CSP
+- **Mudou:**
+  - `tools/build-site.mjs` (esbuild, só na publicação): o JavaScript do visualizador vira um bundle em
+    `viewer/app/` com o hash do conteúdo no nome; vista 2D, glTF/IFC, OBJ, `.pvs` reorganizado, exportar para o
+    celular e a conversão do desktop viram partes lidas na primeira vez que são usadas (`import()` em
+    `ui/drawing.js`, `ui/exports.js`, `ui/structure.js`, `viewer.js`); os três workers também são empacotados.
+  - `viewer/start.js` (novo): o script de abertura saiu do `index.html`. No código-fonte ele faz o mesmo de antes
+    (revalidar os módulos e importar o `viewer.js`), menos no aplicativo desktop, cujos arquivos não ficam velhos;
+    no site montado é trocado por um que importa o bundle.
+  - `viewer/sw.js`: com o build, guarda ao instalar todos os arquivos de `app/` e os demais do visualizador
+    (página, estilos, Isométrico, three.js) e responde os de `app/` direto da cópia; apaga os de builds antigos.
+    Sem o build (`serve.py`), funciona como antes.
+  - **CSP no site** (decisão bloqueada desde 17/11, opção a): o `index.html` montado leva uma
+    `Content-Security-Policy` com só os scripts do site e o hash do script embutido do tema, calculado no build;
+    o `importmap` sai (o bundle resolve o `three`).
+- **Medido** (Chromium, Pixel 7 emulado, CPU 4× mais lenta, servidor com 150 ms por pedido e 9 Mbit/s; 3
+  execuções cada; modelo de exemplo):
+
+  | | `main` antes | site montado |
+  |---|---|---|
+  | 1ª visita | 7,0–7,6 s · 168 pedidos | **4,1–4,6 s** · 34 pedidos |
+  | visita seguinte (service worker) | 4,4–5,1 s · 99 pedidos | **2,2–2,4 s** · 34 pedidos |
+
+  A emulação de rede do Chromium não atrasa os pedidos do service worker, por isso o atraso foi posto no servidor.
+  As partes sob demanda somam só ~34 KB: o grosso do bundle (~900 KB, ~290 KB comprimido) é o three.js e o núcleo.
+- **Verificado:** os testes do lote 18 passam no site montado (sem nenhuma violação de CSP no console) e no
+  código-fonte (`PVS_SOURCE=1`, como o desktop o usa); testes novos: vista 2D e glTF (as partes sob demanda) e,
+  no site montado, reabrir sem internet depois da primeira visita.
+- **Não mudou:** o aplicativo desktop continua usando o código-fonte (a CSP dele já vinha pelo cabeçalho); os
+  endereços do site são os mesmos.
+
+#### Lote 21 — Spools num worker, com Parar; aviso ao sair também no desktop; ZIP do programa
+- **Spools fora da página** (`lib/spoolworker.js`, `ui/spools.js`): o cálculo de cada spool vai para até 4 workers
+  em paralelo (a página só lê o `.ol` ou copia a geometria); botão **Parar spools** enquanto calcula (no celular
+  também), que entrega o que já foi feito (`…-parcial-N-de-M.json`); um segundo pedido durante o cálculo diz para
+  esperar (antes era ignorado sem aviso). Um `.ol` que o worker não lê cai para a geometria do visualizador, como
+  antes.
+- **Aviso de trabalho não salvo no desktop** (pendência do lote 14): `main.js` responde `will-prevent-unload` com um
+  diálogo próprio (**Sair mesmo assim** / **Ficar**) e `ui/unsaved.js` passa a valer também lá. Antes, no desktop,
+  fechar ou abrir outro modelo descartava medições, marcações e manequins sem perguntar.
+- **ZIP com a pasta do programa** ao lado do `.exe` portátil (`desktop.yml`, `package.json`): o portátil extrai
+  ~110 MB para a pasta temporária a cada abertura; o ZIP é extraído uma vez. O Release de uma tag leva os dois.
+- **Cópia do Isométrico** (`tools/sync_isometrico.py`): o cabeçalho registra o commit copiado; o ícone grande
+  aponta para o do visualizador (antes dava 404); `tools/test_sync_isometrico.py` confere os ajustes.
+- **Verificado:**
+  - `desktop/test-electron/smoke.js` (novo, `npm run test:electron`; job `electron` no workflow Testes, Linux com
+    tela virtual), Electron 44 com o `main.js` de verdade e o modelo de exemplo: abre, calcula um spool no worker,
+    sem erros no console; com uma medição não salva, fechar pergunta, “Ficar” mantém e “Sair” fecha. Com o
+    `main.js`/`unsaved.js` anteriores, a mesma janela fechou sem perguntar.
+  - Teste no navegador “Ver isométrico” (site montado e código-fonte) e teste do worker em Node com os casos de
+    paridade (mesmo registro; registro vazio sem geometria; erro, não queda, com `.ol` danificado).
+  - ZIP gerado aqui com `electron-builder --win zip` (154 MB): contém `Visualizador PVS.exe` e o `app.asar` com
+    `main.js`, `preload.js`, `security.js`, `mobile-export.js`, `start.js` e `spoolworker.js`. **Não executado no
+    Windows.**
+
+#### Lote 22 — Exportar para o celular: desktop e navegador conferidos um contra o outro
+- **Mudou:** `desktop/test/mobile-export-parity.test.js`: com o modelo de exemplo, `desktop/mobile-export.js`
+  (pasta) e `lib/browser-mobile-export.js` (ZIP) gravam os mesmos arquivos, byte a byte, para 3 seleções.
+- **Por quê assim:** as duas cópias do filtro de blocos (~60 linhas) continuam; juntá-las faria o processo principal
+  do Electron carregar um módulo ES de dentro do `app.asar`, o que não dá para validar sem Windows. O teste impede
+  que divirjam.
+
+#### Lote 23 — Atualização do site sem quebrar abas abertas (revisão do Codex no PR #12)
+- **Problema (confirmado):** ao sair uma versão nova, o service worker novo assume as abas abertas e apagava as
+  cópias dos arquivos da versão anterior, que já não estão no site; numa aba antiga, abrir pela primeira vez a
+  vista 2D (ou outra parte lida sob demanda) dava “Failed to fetch dynamically imported module” até recarregar.
+- **Mudou:** `sw.js` guarda também os arquivos da versão anterior (a lista das duas fica na cópia) e só apaga os
+  de versões mais velhas. `tools/build-site.mjs` aceita `PVS_BUILD_TAG` (só para testes: muda todos os hashes).
+- **Verificado:** `tests/browser/update.test.mjs` publica três versões seguidas para a mesma aba: a vista 2D abre
+  depois da segunda e as cópias da primeira somem na terceira. Falha com o `sw.js` anterior.
+
 ## Em andamento
 
 - Nenhuma.
@@ -261,15 +389,22 @@ mudanças, cada um verificado contra a versão anterior (ver “Resultados medid
 ## Pendentes (aprovação não solicitada ainda)
 
 - SEG-03 restante: fixar actions por SHA (o Dependabot foi configurado no lote 15).
-- Etapas 2 a 4 do relatório (desempenho, refatoração, modernização). ARQ-02 foi feito na revisão geral.
-- `viewer.js`: separar câmera/navegação e caminhada em módulos (shaders e fontes do modelo já saíram, lote 16).
-- Aviso de trabalho não salvo no aplicativo desktop: tratar `will-prevent-unload` no `main.js` com um diálogo
-  próprio (Sair / Ficar) e então ligar o lote 14 lá também.
+- Etapas 2 a 4 do relatório de 17/11 (desempenho, refatoração, modernização): ARQ-02 na revisão geral; parte de
+  desempenho e refatoração na revisão de 22/12 (lotes 17 a 22).
+- `viewer.js` (revisão de 22/12, item 11): separar leitura do modelo, caminhada + minimapa, fatias do mapa de
+  caminhada e mouse. Antes, acrescentar aos testes no navegador a caminhada, o minimapa e o “Ir até” — hoje sem
+  cobertura e muito ligados ao renderizador (uniforms, cortes, câmera).
+- Objeto `app` (item 12): 172 propriedades definidas em ~40 arquivos; descrever o contrato com tipos JSDoc e
+  conferir com `tsc --noEmit` (`checkJs`) no CI.
+- Exportar para o celular: juntar as duas cópias do filtro de blocos quando der para validar o `.exe` no Windows
+  (lote 22).
+- Validar no Windows: o `.exe` e o ZIP do lote 21 (aviso ao sair, spools no worker).
+- O pré-lançamento `win7` (Electron 22, visualizador 1.4.1, sem as correções de segurança da auditoria) continua
+  publicado na página de Releases; com o Windows 7 fora, ele pode ser apagado (com a tag `win7` e o branch
+  `ccr-afea7e3b-ie1pfp`).
 
 ## Bloqueadas (aguardam decisão)
 
-- CSP no site (GitHub Pages): escolher entre mover os scripts embutidos para arquivos (com o hash do
-  `importmap` conferido no CI) ou não aplicar no site (ver “CSP no aplicativo desktop”).
 - DAD-01 opção b (remapear vistas/conjuntos de outra versão por código/nome) e as abas de vista. As buscas salvas
   (lote 13) já servem de “conjunto” que vale em qualquer versão.
 - ENG-02: apoio lateral (parede encostada) em movimento horizontal continua ignorado; mudar exige outra

@@ -3,8 +3,7 @@
 // (the selection, or everything visible when nothing is selected). The geometry is the same
 // tessellation the viewer draws, in metres.
 import { $, status, saveBytes } from "./util.js";
-import { writeGLB } from "../lib/gltf.js";
-import { writeIFC } from "../lib/ifc.js";
+// the writers are loaded on the first export (not needed to open a model)
 
 export function initExports(app) {
   const base = () => (app.title || "modelo").replace(/\.pvs$/i, "");
@@ -24,7 +23,8 @@ export function initExports(app) {
     const what = kind === "glb" ? "glTF" : "IFC";
     try {
       const progress = (i, n) => { if (i % 25 === 0 || i === n) status(`Exportando ${what}: ${i.toLocaleString("pt-BR")}/${n.toLocaleString("pt-BR")} peças`); };
-      const r = kind === "glb" ? await writeGLB(app, parts, progress) : await writeIFC(app, parts, progress);
+      const r = kind === "glb" ? await (await import("../lib/gltf.js")).writeGLB(app, parts, progress)
+        : await (await import("../lib/ifc.js")).writeIFC(app, parts, progress);
       if (!r) { status("Nenhuma das peças tem geometria disponível."); return; }
       const name = `${base()}-${label}.${kind === "glb" ? "glb" : "ifc"}`;
       const where = kind === "glb"

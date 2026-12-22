@@ -1,7 +1,9 @@
 // Small DOM and data helpers shared by the UI modules.
 export const $ = (s) => document.querySelector(s);
 // shown on the phone (tools sheet, AR) so that it is easy to tell which version is running
-export const VERSION = "1.7.0";
+// The one version number of the project: desktop/package.json and tools/pvs_spools.py must match
+// (desktop/test/version.test.js).
+export const VERSION = "1.8.0";
 
 export function status(t) { $("#load").textContent = t; }
 
@@ -94,7 +96,5 @@ export function csv(rows) {
   return rows.map((r) => r.map(q).join(";")).join("\r\n");
 }
 
-export const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-};
+export { store } from "../lib/store.js";
+export const STORAGE_FULL = "Não foi possível salvar: o armazenamento do navegador está cheio ou bloqueado.";

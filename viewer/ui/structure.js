@@ -1,7 +1,6 @@
 // A user-owned hierarchy of part IDs, independent of the read-only PVS tree.
 import { $, el, fmt, store, saveBytes } from "./util.js";
-import { exportOBJ } from "../lib/obj.js";
-import { writePVS } from "../lib/pvswrite.js";
+// the .pvs and OBJ writers are loaded on the first export (not needed to open a model)
 import { buildSpec, writeConverted, REST_NAME } from "../lib/restructure.js";
 
 export function initStructure(app) {
@@ -149,6 +148,7 @@ export function initStructure(app) {
       expStatus("Gerando o PVS…");
       await new Promise((r) => setTimeout(r, 30)); // let the message show
       const { spec: s, restParts } = spec($("#restMode").value);
+      const { writePVS } = await import("../lib/pvswrite.js");
       const { bytes, components, added } = writePVS(buf, s, app.tree.names);
       const name = baseName() + "-reorganizado.pvs";
       const where = await saveBytes(name, bytes, { description: "Estrutura Creo View", mime: "application/octet-stream", ext: "pvs", startIn: app.access?.dir });
@@ -223,6 +223,7 @@ export function initStructure(app) {
     const button = $("#objExport");
     button.disabled = true;
     try {
+      const { exportOBJ } = await import("../lib/obj.js");
       const count = await exportOBJ(app, (done, total) => { $("#load").textContent = `Exportando OBJ: ${done}/${total} peças`; });
       if (count) $("#load").textContent = `OBJ salvo com ${count} peças.`;
     } catch (e) { if (e.name !== "AbortError") alert("Erro ao exportar OBJ: " + e.message); }

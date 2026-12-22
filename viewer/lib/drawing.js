@@ -180,10 +180,10 @@ export async function buildDrawing(app, opts, progress = () => {}) {
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   for (const s of segs) { minx = Math.min(minx, s[0], s[2]); maxx = Math.max(maxx, s[0], s[2]); miny = Math.min(miny, s[1], s[3]); maxy = Math.max(maxy, s[1], s[3]); }
   if (!segs.length) return null;
-  const sectionNote = planes.length ? sectionText(planes[0], B) : "";
+  const sectionNote = planes.length ? sectionText(planes[0]) : "";
   return { segs, dims, texts, bounds: { minx, miny, maxx, maxy }, name: B.name + sectionNote };
 }
-function sectionText(pl, B) {
+function sectionText(pl) {
   const ax = pl.n.findIndex((v) => Math.abs(v) > 0.999);
   if (ax >= 0) return ` · corte em ${"XYZ"[ax]} = ${(pl.d * Math.sign(pl.n[ax])).toFixed(2).replace(".", ",")} m`;
   return " · em corte";

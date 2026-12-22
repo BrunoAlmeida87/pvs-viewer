@@ -722,3 +722,17 @@ code { background: var(--hover); padding: 1px 5px; border-radius: 4px; font-size
 #isoPane .isoHead svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 #isoPane iframe { flex: 1; width: 100%; border: 0; background: #eef1f4; }
 .mobile #isoPane .isoHead .muted { display: none; }
+
+/* unexpected errors (ui/errors.js) */
+#errBar { position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1000;
+  display: flex; align-items: center; gap: 8px; max-width: min(720px, calc(100vw - 24px)); padding: 8px 10px;
+  background: var(--danger); color: #fff; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); font-size: 13px; }
+#errBar[hidden] { display: none; }
+#errBar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+#errBar button { flex: none; background: rgba(255, 255, 255, .18); color: #fff; border: 1px solid rgba(255, 255, 255, .45); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+
+/* "Parar spools" while the spools are calculated (ui/spools.js) */
+#spoolStop { position: fixed; right: 12px; bottom: max(44px, calc(env(safe-area-inset-bottom) + 12px)); z-index: 999;
+  padding: 8px 14px; border-radius: 999px; background: var(--panel); color: var(--danger); border: 1px solid var(--danger);
+  box-shadow: var(--shadow); font-weight: 600; cursor: pointer; }
+#spoolStop[hidden] { display: none; }

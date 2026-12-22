@@ -3,7 +3,7 @@
 // remembers what was hidden or shown in it while you worked there. Items are included from the
 // right-click menu (tree, search results or a part in the 3D view), or with "+" from the selection.
 // The tabs are kept in this browser, per model.
-import { $, el, fmt, store } from "./util.js";
+import { $, el, fmt, store, status, STORAGE_FULL } from "./util.js";
 
 export function initViewTabs(app) {
   const bar = $("#viewTabs");
@@ -28,12 +28,12 @@ export function initViewTabs(app) {
   };
   const count = (mask) => { let n = 0; for (let p = 0; p < mask.length; p++) n += mask[p]; return n; };
 
-  let saveT = 0;
+  let saveT = 0, warned = false;
   const save = () => {
     clearTimeout(saveT);
     saveT = setTimeout(() => {
       const list = tabs.slice(1).map((t) => ({ name: t.name, runs: runsOf(t.mask), cam: cur === tabs.indexOf(t) ? app.getCamera() : t.cam }));
-      store.set(key(), { version: 1, tabs: list, cur });
+      if (!store.set(key(), { version: 1, tabs: list, cur }) && !warned) { warned = true; status(STORAGE_FULL + " As abas de vista valem só até fechar a página."); }
     }, 300);
   };
 

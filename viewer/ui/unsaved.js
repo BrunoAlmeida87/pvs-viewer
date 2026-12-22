@@ -8,10 +8,9 @@
 // markups drawn for another camera position do not go into a view, so they stay unsaved. A new model
 // starts with nothing to save.
 //
-// Not in the desktop app: there, a page that asks to stay keeps the window from closing without any
-// question (Electron shows no dialog by itself).
+// In the desktop app Electron shows no question by itself: main.js answers "will-prevent-unload" with
+// its own dialog (Sair / Ficar).
 export function initUnsaved(app) {
-  if (window.desktop) { app.markSaved = () => {}; return; }
   const print = (m, k, q) => (m.length + k.length + q.length ? JSON.stringify([m, k, q]) : "");
   // everything on screen now (all the markups, also those of another camera position)
   const work = () => print(app.measurements ? app.measurements() : [], app.markupItems ? app.markupItems() : [],

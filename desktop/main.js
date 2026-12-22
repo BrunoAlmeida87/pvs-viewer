@@ -203,6 +203,16 @@ app.whenReady().then(() => {
   const stay = (event, url) => { if (!isViewerURL(url)) event.preventDefault(); };
   win.webContents.on("will-navigate", stay);
   win.webContents.on("will-redirect", stay);
+  // the page asks to stay (measurements, markups or mannequins not saved in a view: ui/unsaved.js). Electron
+  // shows no question by itself and would just keep the window open: ask here. preventDefault = leave.
+  win.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "question", title: "Visualizador PVS", buttons: ["Sair mesmo assim", "Ficar"], defaultId: 1, cancelId: 1,
+      message: "Há medições, marcações ou manequins que não foram salvos numa vista.",
+      detail: "Se sair agora (fechar ou abrir outro modelo), eles se perdem. Para guardar: Vistas › Salvar vista.",
+    });
+    if (choice === 0) event.preventDefault();
+  });
   win.loadURL("app://viewer/index.html");
 });
 

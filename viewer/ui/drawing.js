@@ -2,7 +2,8 @@
 // sheet, saved as SVG, PDF or DXF (lib/drawing.js). It draws what is visible now, with the cuts:
 // cut in Z and draw the plan to get a floor plan at that height.
 import { $, status, saveBytes } from "./util.js";
-import { buildDrawing, layout, toSVG, toPDF, toDXF } from "../lib/drawing.js";
+// lib/drawing.js is loaded the first time a drawing is made (it is not needed to open a model)
+const drawingLib = () => import("../lib/drawing.js");
 
 export function initDrawing(app) {
   const panel = $("#drawPanel"), btn = $("#drawBtn"), hint = $("#drawHint"), preview = $("#drawPreview");
@@ -21,6 +22,7 @@ export function initDrawing(app) {
     try {
       hint.textContent = "Desenhando…";
       const o = opts();
+      const { buildDrawing, layout, toSVG } = await drawingLib();
       const d = await buildDrawing(app, o, (i, n) => { hint.textContent = `Desenhando… ${Math.round(i / Math.max(1, n) * 100)}%`; });
       if (!d) { hint.textContent = "Nada visível para desenhar."; sheet = null; preview.innerHTML = ""; return; }
       sheet = layout(d, o);
@@ -35,6 +37,7 @@ export function initDrawing(app) {
   const name = (ext) => `${opts().title}-${$("#drawView").selectedOptions[0].textContent.split(" ")[0].toLowerCase()}.${ext}`;
   async function save(kind) {
     if (!sheet) return;
+    const { toSVG, toPDF, toDXF } = await drawingLib();
     const r = kind === "svg" ? await saveBytes(name("svg"), new TextEncoder().encode(toSVG(sheet)), { description: "Desenho SVG", mime: "image/svg+xml", ext: "svg" })
       : kind === "pdf" ? await saveBytes(name("pdf"), toPDF(sheet), { description: "PDF", mime: "application/pdf", ext: "pdf" })
         : await saveBytes(name("dxf"), toDXF(sheet), { description: "DXF", mime: "image/vnd.dxf", ext: "dxf" });

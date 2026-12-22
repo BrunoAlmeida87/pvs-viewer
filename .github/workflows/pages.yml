@@ -1,0 +1,67 @@
+# Publishes the site (GitHub Pages) from main, only after the tests pass. The site is built by
+# tools/build-site.mjs into _site/: the root index.html and viewer/, without the rest of the repository.
+# Needs Settings › Pages › Build and deployment › Source = "GitHub Actions" (instead of "Deploy from a
+# branch", which published every push to main, tests passing or not).
+name: Site (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Ferramentas (ESLint, esbuild, Playwright)
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Testes (node --test)
+        working-directory: desktop
+        run: npm test
+
+      - name: Montar o site
+        run: npm run build
+
+      - name: Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      # the very files that will be published (a copy with the sample model in viewer/data)
+      - name: Testes no navegador (site montado)
+        run: |
+          cp -r _site "$RUNNER_TEMP/site"
+          PVS_SITE="$RUNNER_TEMP/site" npm run test:browser
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -22,7 +22,7 @@ from pvs import PVS  # noqa: E402
 
 SPOOL_FORMAT = "isometrico-spools"
 SPOOL_VERSION = 1
-VERSION = "1.7.0"
+VERSION = "1.8.0"  # a mesma de viewer/ui/util.js (conferido em desktop/test/version.test.js)
 
 # ------------------------------------------------------------------ spools na árvore
 SPOOL_NAME = re.compile(r"\bSPOOL\b", re.I)
